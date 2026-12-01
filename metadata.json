@@ -1,0 +1,6 @@
+{
+  "name": "آرمان استودیو — فروشگاه سه‌بعدی پوشاک مردانه",
+  "description": "پلتفرم جامع خرید سه‌بعدی و کلاسیک پوشاک لوکس مردانه با تجربه چندنفره هم‌زمان، نمایشگر مانکن مجازی و پنل مدیریت یکپارچه",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

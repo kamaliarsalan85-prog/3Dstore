@@ -1,11 +1,19 @@
-<div align="center">
+# آرمان استودیو (ARMAN ATELIER) — Interactive 3D Men's Fashion E-Commerce Platform
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A full-stack Persian RTL (extensible to English) luxury men's fashion e-commerce platform combining an interactive Three.js 3D boutique with a complete 2D online storefront, real-time Socket.IO multiplayer and chat, virtual 3D mannequin try-on, collaborative group shopping, RBAC administration, and a visual 3D store layout editor.
 
-  <h1>Built with AI Studio</h2>
+## Quick Start
+1. Install dependencies: `npm install`
+2. Run unit tests: `npm test`
+3. Start the full-stack server on port 3000: `npm run dev`
+4. Open `http://localhost:3000` (append `?autostart=1` to skip the initial avatar selection gate).
 
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Documentation Index
+- `PROJECT_OVERVIEW.md` — Product vision and core capabilities
+- `IMPLEMENTATION_PLAN.md` — Phased build plan
+- `PROJECT_STATUS.md` — Current completion status and honest integration notes
+- `ARCHITECTURE.md` — Full-stack & 3D architecture
+- `DATABASE_SCHEMA.md` — Firestore collections and domain models
+- `API_DOCUMENTATION.md` — REST v1 & Socket.IO contracts
+- `ENVIRONMENT_SETUP.md` — Configuration, scripts, and sandbox credentials
+- `TESTING_REPORT.md` — Verified unit, build, lint, and browser test results
