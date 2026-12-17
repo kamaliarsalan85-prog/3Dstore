@@ -324,12 +324,41 @@ export function buildNeoTokyoStoreArchitecture(
     { w: 5.4, h: 4.0, d: 0.14, x: 7.2, y: 2.0, z: -14.84 }, // Behind checkout moon
     { w: 0.14, h: 9.2, d: 10.2, x: -14.88, y: 4.6, z: -8.6 },
     { w: 0.14, h: 9.2, d: 10.2, x: 14.88, y: 4.6, z: -8.6 },
+    // Virtual Fitting Room fluted walnut alcove back (left-front bay)
+    { w: 0.14, h: 4.0, d: 4.2, x: -14.84, y: 2.0, z: 9.6 },
   ];
   for (const sp of slatPanels) {
     const panel = new THREE.Mesh(new THREE.BoxGeometry(sp.w, sp.h, sp.d), slatWallMat);
     panel.position.set(sp.x, sp.y, sp.z);
     shellGroup.add(panel);
   }
+
+  // Ground-Floor Virtual Fitting Room Standing Pad & Overhead Bronze Halo Arch
+  const fittingMatMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 0.018, 2.8),
+    new THREE.MeshStandardMaterial({ color: '#1C1D22', roughness: 0.86, metalness: 0.04 }),
+  );
+  fittingMatMesh.position.set(-12.2, 0.009, 9.6);
+  fittingMatMesh.receiveShadow = !isSoftwareGl;
+  shellGroup.add(fittingMatMesh);
+
+  const fittingMatTrim = new THREE.Mesh(new THREE.BoxGeometry(2.64, 0.016, 2.84), bronzeMat);
+  fittingMatTrim.position.set(-12.2, 0.006, 9.6);
+  shellGroup.add(fittingMatTrim);
+
+  const fittingCanopyLed = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 2.5), warmLedMat);
+  fittingCanopyLed.position.set(-13.85, 3.85, 9.6);
+  shellGroup.add(fittingCanopyLed);
+
+  const fittingSignTex = createZoneSignTexture('اتاق پرو هوشمند · FITTING STUDIO', '#E5B96E');
+  artworkTextures.push(fittingSignTex);
+  const fittingSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 0.56),
+    new THREE.MeshStandardMaterial({ map: fittingSignTex, roughness: 0.32 }),
+  );
+  fittingSign.position.set(-14.72, 3.35, 9.6);
+  fittingSign.rotation.y = Math.PI / 2;
+  shellGroup.add(fittingSign);
 
   // Front Entrance Double-Height Architectural Glass Facade & Portal
   const glassDoorPanel = new THREE.Mesh(new THREE.BoxGeometry(7.2, 4.4, 0.12), glassBalconyMat);

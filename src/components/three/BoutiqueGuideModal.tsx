@@ -123,7 +123,7 @@ export const BoutiqueGuideModal: React.FC<BoutiqueGuideModalProps> = ({ open, on
                     <span>چرخش دوربین با حرکت ماوس</span>
                   </div>
                   <p className="text-xs leading-relaxed text-[#3F3F46]">
-                    به‌سادگی با <strong>جابه جا کردن ماوس</strong> روی فضای بوتیک، زاویه دوربین به اطراف می‌چرخد. برای چرخش ۳۶۰ درجه بدون محدودیت لبه صفحه، می‌توانید روی دکمه «قفل نشانگر» کلیک کنید.
+                    به‌سادگی با <strong>جابه جا کردن یا کشیدن ماوس</strong> روی فضای بوتیک، زاویه دوربین به اطراف می‌چرخد. همچنین با کلیدهای <kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">Q / E</kbd> می‌توانید به چپ و جهت عقربه‌های ساعت بچرخید.
                   </p>
                 </div>
 
@@ -133,7 +133,7 @@ export const BoutiqueGuideModal: React.FC<BoutiqueGuideModalProps> = ({ open, on
                     <span>راه‌رفتن و دویدن با کیبورد</span>
                   </div>
                   <p className="text-xs leading-relaxed text-[#3F3F46]">
-                    با کلیدهای <kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">W A S D</kbd> یا جهت‌نماها قدم بزنید، کلید <kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">Shift</kbd> را برای حرکت سریع‌تر نگه دارید و با <kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">C</kbd> نمای اول‌شخص/سوم‌شخص را عوض کنید.
+                    با کلیدهای <kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">W A S D</kbd> یا جهت‌نماها قدم بزنید، <kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">Shift</kbd> را برای دویدن نگه دارید، با <kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">Q</kbd>/<kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">E</kbd> بچرخید، با <kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">C</kbd> نما را عوض کنید و با <kbd className="border bg-[#F4F1EC] px-1.5 py-0.5 font-latin text-[11px]">H</kbd> دست تکان دهید.
                   </p>
                 </div>
               </div>
@@ -152,10 +152,10 @@ export const BoutiqueGuideModal: React.FC<BoutiqueGuideModalProps> = ({ open, on
                 <div className="border border-[#141416]/12 bg-white p-3.5 space-y-1.5">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#9A7B4F]">
                     <MapPin className="w-4 h-4" />
-                    <span>دکمه‌های حرکت و نقشه سریع</span>
+                    <span>جواستیک حرکت لمسی و نقشه</span>
                   </div>
                   <p className="text-xs leading-relaxed text-[#3F3F46]">
-                    از پنل جهت‌نمای پایین سمت راست (▲ ▼ ◀ ▶) برای حرکت استفاده کنید، یا از دکمه <strong>«نقشه»</strong> در بالای صفحه مستقیم به بخش دلخواه بروید.
+                    از جواستیک دایره‌ای پایین سمت راست برای حرکت نرم استفاده کنید، یا از دکمه <strong>«نقشه»</strong> مستقیم به اتاق پرو و طبقات بروید.
                   </p>
                 </div>
               </div>
@@ -166,41 +166,41 @@ export const BoutiqueGuideModal: React.FC<BoutiqueGuideModalProps> = ({ open, on
           <div className="space-y-3 border-t border-[#141416]/10 pt-4">
             <h3 className="text-sm font-bold text-[#141416] flex items-center gap-2">
               <Shirt className="w-4 h-4 text-[#9A7B4F]" />
-              <span>۲. چگونه لباس‌ها را ببینیم و بررسی کنیم؟</span>
+              <span>۲. چگونه لباس‌ها را پرو کنیم و در آینه ببینیم؟</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="border border-[#141416]/12 bg-white p-3.5 space-y-1.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#141416]">
                   <Eye className="w-4 h-4 text-[#9A7B4F]" />
-                  <span>نزدیک‌شدن به رگال‌ها</span>
+                  <span>نزدیک‌شدن به رگال‌ها و آینه</span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#52525B]">
                   {activeTab === 'desktop'
-                    ? 'به هر مانکن یا رگال نزدیک شوید تا دکمه «مشاهده» ظاهر شود؛ سپس کلید E را بزنید.'
-                    : 'به هر رگال یا مانکن نزدیک شوید و دکمه «مشاهده» در پایین صفحه را لمس کنید.'}
+                    ? 'به هر مانکن، رگال یا آینه قدی نزدیک شوید تا دکمه بازرسی ظاهر شود؛ سپس کلید F را بزنید.'
+                    : 'به هر رگال، مانکن یا آینه نزدیک شوید و دکمه بازرسی در پایین صفحه را لمس کنید.'}
                 </p>
               </div>
 
               <div className="border border-[#141416]/12 bg-white p-3.5 space-y-1.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#141416]">
                   <Hand className="w-4 h-4 text-[#9A7B4F]" />
-                  <span>{activeTab === 'desktop' ? 'کلیک مستقیم روی لباس' : 'لمس مستقیم روی مانکن'}</span>
+                  <span>{activeTab === 'desktop' ? 'کلیک مستقیم روی لباس یا آینه' : 'لمس مستقیم روی مانکن یا آینه'}</span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#52525B]">
                   {activeTab === 'desktop'
-                    ? 'مستقیماً روی هر مانکن یا رگال داخل صحنه کلیک کنید تا پنل رنگ، سایز و قیمت باز شود.'
-                    : 'روی هر مانکن یا استند داخل سالن ضربه بزنید تا مشخصات، سایزها و قیمت نمایش داده شود.'}
+                    ? 'روی لباس کلیک کنید تا رنگ و سایز باز شود، یا روی آینه قدی کلیک کنید تا با آواتار و دست بالا (H) استایل را زنده چک کنید.'
+                    : 'روی هر مانکن یا آینه داخل سالن ضربه بزنید تا لباس یا استودیو پرو باز شود.'}
                 </p>
               </div>
 
               <div className="border border-[#141416]/12 bg-white p-3.5 space-y-1.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#141416]">
                   <Sparkles className="w-4 h-4 text-[#9A7B4F]" />
-                  <span>پرو روی مانکن سه‌بعدی</span>
+                  <span>پرو روی آواتار و مانکن سه‌بعدی</span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#52525B]">
-                  در پنل محصول گزینه <strong>«نمایش روی مانکن»</strong> را بزنید تا لباس را از همه زوایا و با رنگ‌های مختلف پرو کنید.
+                  با <strong>«پوشیدن روی کاراکتر من»</strong> لباس را بپوشید و در آینه‌های تمام‌قد همکف و طبقه دوم ببینید.
                 </p>
               </div>
             </div>
@@ -208,8 +208,8 @@ export const BoutiqueGuideModal: React.FC<BoutiqueGuideModalProps> = ({ open, on
 
           {/* Section 3: Two-Floor Access */}
           <div className="border border-[#9A7B4F]/30 bg-[#EFEAE2]/75 px-3.5 py-2.5 text-xs text-[#3F3F46] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-            <span className="font-bold text-[#141416]">دسترسی به گالری و سالن VIP طبقه دوم:</span>
-            <span>پله‌های معماری در سمت چپ سالن و پله‌برقی هوشمند در سمت راست (با نزدیک شدن شما فعال می‌شود).</span>
+            <span className="font-bold text-[#141416]">اتاق پرو و دسترسی طبقه دوم:</span>
+            <span>اتاق پرو آینه‌ای در گوشه جنوب‌غربی همکف، پله‌ها در چپ و پله‌برقی هوشمند در راست قرار دارند.</span>
           </div>
         </div>
 

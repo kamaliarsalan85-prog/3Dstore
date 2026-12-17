@@ -1,37 +1,43 @@
-# Project Status — آرمان استودیو (ARMAN ATELIER)
+# Project Status Summary (`PROJECT_STATUS.md`)
 
-## Summary
-All core full-stack, 3D boutique, virtual mannequin, real-time multiplayer, collaborative group shopping, Persian RTL commerce, RBAC administration, and visual 3D scene editor features are implemented, compiled, linted, unit-tested, and visually verified in headless Chromium.
+**Status**: V2 Real-Time 3D Retail, Planar Mirrors, Locomotion & UX Upgrade — Verified and Operational
 
----
-
-## Implemented & Verified Capabilities
-
-| Area | Status | Notes |
-| --- | --- | --- |
-| Persian RTL Boutique & Bilingual-Ready Locale | Complete | Full RTL layout, Jalali calendar formatting, Persian numerals, Toman formatting, Arabic/Persian character normalization (`ي`/`ك` → `ی`/`ک`, half-space & diacritic normalization). |
-| 3D Interactive Boutique (`Store3DView`) | Complete | Procedural travertine/walnut/bronze architecture, 6 selectable predefined avatars (3 male, 3 female), First-Person (`اول‌شخص`) and Third-Person (`سوم‌شخص`) camera toggle (`C`), `WASD`/Arrow + pointer-drag/touch D-pad movement, AABB collision + slide, raycast product quick-inspect drawer (`E`/click), mini-map (`Tab`), quality presets, and SwiftShader software-WebGL detection. |
-| Virtual 3D Mannequin Preview (`MannequinViewer`) | Complete | `OrbitControls` turntable inspection, slot switching (jacket, shirt, trousers, coat, shoes, accessories), live color swatch switching, camera angle presets, size guide modal, and clear physical-fit disclaimer. |
-| Classic 2D E-Commerce (`ClassicStoreView`, `ProductDetailView`) | Complete | Normalized search, category/fit/price/in-stock filtering, variants (size/color/stock/SKU), favorites, ratings & moderated reviews, and JSON-LD product metadata. |
-| Cart, Checkout & Order Tracking | Complete | Unified backend cart shared between 2D and 3D views, guest and authenticated checkout, server-recalculated totals, coupon validation (e.g. `VELOUR20`), order tracking (`ARM-...`), and inventory deduction on confirmed payment. |
-| Multiplayer & Group Shopping | Complete | Socket.IO presence broadcast (with self-avatar filtering), zone tracking, real-time text & emoji chat, active shopper list, collaborative group shopping sessions with invite codes (`GRP-...`), voting, item recommendations, and shared group discount rules. |
-| RBAC Administration & 3D Scene Editor | Complete | 9-tab Persian RTL admin dashboard supporting Super Admin, Store Manager, Content/Catalog Admin, Support Admin, and Finance/Operations roles; product/order/review/discount/shipping/role management plus `StoreEditor3D` (`TransformControls` translate/rotate, validation, draft/publish/rollback). |
-| Technical SEO & Security Foundations | Complete | `robots.txt`, dynamic `sitemap.xml`, OpenGraph/Twitter meta tags, Product JSON-LD, Zod input validation, security headers, and server-side rate limiting. |
+Per Section 20 of the specification, capabilities are classified strictly by verified implementation state:
 
 ---
 
-## Sandboxed / Development-Mode Integrations (Honest Disclosure)
+## 1. Fully Implemented & Verified
+- **Real-Time Planar Mirrors (`/src/three/mirrorSystem.ts`)**: `THREE.Reflector`-based live reflections with `MIRROR_ONLY_LAYER` (`layer 2`) supporting both 1st-person and 3rd-person local avatar visibility, linear neutral-silver fashion shader (`FASHION_MIRROR_SHADER`), sibling-mirror recursion guard, distance/back-face culling, half-cadence throttling, quality-tier render targets, and explicit GPU resource disposal.
+- **Natural Human Locomotion & Camera (`/src/utils/movementController.ts`, `/src/three/boutiqueModels.ts`)**: Frame-rate-independent exponential acceleration and braking, velocity-aligned 3rd-person turning, 9-state gait/turn/inspect/wave animation machine, synchronized footstep cadence events, and 3rd-person camera occlusion collision against walls, columns, and racks.
+- **Line-of-Sight Interaction & Virtual Fitting Studio (`/src/utils/interaction3d.ts`, `/src/components/three/Store3DView.tsx`)**: 3D slab ray-AABB occlusion for clicks and proximity prompts, architectural Fitting Room Alcove (`zone-fitting-room`), interactive Fitting Mirror drawer (live outfit swap, 1st/3rd-person toggle, 45° body spin, raised-arm `H` wave test, direct add-to-cart).
+- **Multi-Floor Navigation & Collision (`/src/utils/collision3d.ts`, `/src/utils/escalator.ts`)**: Navigable staircase, proximity-activated bidirectional smart escalator, floor-isolated upper-floor/balcony colliders, and full upper glass balustrades preventing corner/ledge falls.
+- **Onboarding, Preferences, Audio & Mobile Touch Controls (`/src/components/three/AvatarSelectorModal.tsx`, `/src/store/StoreContext.tsx`, `/src/utils/storeAudio.ts`, `/src/components/ToastContainer.tsx`)**: WebGL & device capability detection, staged loading overlay, returning-user preference persistence (`localStorage` + Firestore sync), procedural Web Audio footsteps/clicks/chimes with mute control, circular mobile touch joystick, and responsive mobile HUD spacing.
+- **Admin 3D Mirror Editor (`/src/components/three/StoreEditor3D.tsx`)**: Full creation (`+ آینه قدی`) and data-driven property editing (`width`, `height`, `frameStyle`, `reflectionProfile`, `enabled`, `isFittingMirror`) persisted to store scene configuration.
+- **E-Commerce & Multiplayer Preservation**: Classic `/shop`, `/mannequin` (6 avatars), cart/checkout/orders, auth, and Socket.IO multiplayer presence/chat remain intact.
 
-Per project constraints where external production credentials were not supplied:
+---
 
-1. **Payment Gateway (`MockPaymentProvider`)**:
-   - Uses a working server-side `MockPaymentProvider` implementing the `PaymentProvider` interface with idempotency keys and Toman-to-Rial conversion.
-   - No real bank card details are collected or stored; ready to plug in Zarinpal/Saman/IDPay adapters behind the same interface.
-2. **Mobile OTP (`DevelopmentOtpProvider`)**:
-   - Validates Iranian mobile formats (`09...` / `+98...`), stores hashed OTPs with TTL and attempt tracking, and logs/exposes sandbox verification flows without calling a paid SMS gateway.
-3. **Shipping Providers**:
-   - Implements manual shipping methods, dynamic free-shipping thresholds, and admin status updates alongside a `ShippingProvider` interface ready for Postex/Tipax/Iran Post integrations.
-4. **3D Character & Garment Models**:
-   - Uses modular procedural Three.js rigs (`boutiqueModels.ts`) rather than external `.glb` downloads so the 3D store works reliably offline/sandboxed; designed for clean `.glb` asset replacement in future drops.
-5. **Firebase / Firestore Persistence**:
-   - Provisioned with Firebase Auth + Firestore (`firebase-applet-config.json`, `firestore.rules`, `firebase-blueprint.json`) under client-SDK + Express in-memory/REST architecture; `kamaliarsalan85@gmail.com` is bootstrapped as Super Admin in both `firestore.rules` and `server/storeState.ts`, alongside sandbox key `ARMAN-ADMIN-2026` for immediate testing.
+## 2. Partially Implemented
+- **External Rigged Avatar Asset Pipeline (`/src/three/boutiqueModels.ts`)**: The 6 predefined avatars preserve stable profile IDs and modular equipment slots (`outerwear`, `top`, `bottom`, `footwear`) ready for external skeletal mesh attachment, while currently rendering procedural articulated rigs (`procedural_fallback_v1`) rather than external `.glb`/`.gltf` human scans.
+- **Responsive DPR & Adaptive Frame Scaling (`/src/components/three/Store3DView.tsx`)**: Quality-tier presets (`low`, `medium`, `high`), Software WebGL (`isSoftwareGl`) throttling (`afterDraw`), and mirror cadence culling are active; continuous hardware-GPU frame-time auto-downgrading is only partially exercised in headless Software WebGL testing.
+- **Cross-Device Responsive Layout Testing**: Verified desktop (`1440x900`) and mobile (`390x844`) viewports in headless Chromium; intermediate tablet/laptop hardware profiles are governed by the same CSS/DPR breakpoints rather than separate hardware test runs.
+
+---
+
+## 3. Not Implemented
+- **Physics-Based Cloth Draping & Body-Fit Size Prediction**: Intentionally excluded per Section 7 & Engineering Rule 12, as no verified body-measurement dataset or cloth-simulation asset pipeline exists.
+- **Animated Glass Elevator**: Vertical circulation uses the physical staircase and proximity-triggered bidirectional smart escalator rather than an elevator shaft.
+- **Committed End-to-End Browser Test Spec**: Browser verification ran via live `playwright-cli` interactive checks (with scratch captures in `.playwright-cli/`) alongside committed `node:test` unit suites (`src/utils/*.test.ts`).
+
+---
+
+## 4. Blocked by Missing Assets or Services
+- **Photogrammetry / Rigged `.glb` Garment & Avatar Meshes**: No pre-rigged external `.glb`/`.gltf` character or garment meshes are bundled in the workspace; procedural articulated Three.js geometry is used so no broken asset URLs exist.
+- **External CDN & Texture Compression Pipeline**: KTX2/Basis Universal CDN delivery is not configured offline in this container; procedural canvas PBR textures are generated locally with explicit GPU disposal.
+
+---
+
+## Verification Summary
+- `npx --yes tsx --test src/utils/*.test.ts`: **35 passed, 0 failed**
+- `npm run lint` (`tsc --noEmit`) & `compile_applet`: **Passed (0 errors)**
+- Headless Chromium (`playwright-cli`) live verification across `/`, Fitting Room mirrors, 2nd floor, mobile (`390x844`), `/shop`, `/mannequin`, and `/admin`: **Passed (0 console/network errors)**

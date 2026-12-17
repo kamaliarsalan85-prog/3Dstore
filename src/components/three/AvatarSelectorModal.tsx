@@ -1,11 +1,23 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Check, Compass, Sparkles, UserCheck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ArrowLeft, Check, Compass, Cpu, Sparkles, UserCheck } from 'lucide-react';
 import { AVATAR_PROFILES, HERO_IMAGE_URL } from '../../data/seedCatalog';
 import { useStore } from '../../store/StoreContext';
+import { detectSoftwareWebGL } from '../../three/softwareGl';
+import type { GraphicsQuality } from '../../types/domain';
+import { getBrowserDeviceInfo } from '../../utils/deviceDetection';
 
 export const AvatarSelectorModal: React.FC = () => {
-  const { selectedAvatarId, selectAvatarAndEnter, navigate } = useStore();
+  const { selectedAvatarId, selectAvatarAndEnter, graphicsQuality, setGraphicsQuality, navigate } =
+    useStore();
   const [activeId, setActiveId] = useState<string>(selectedAvatarId || AVATAR_PROFILES[0].id);
+
+  const capability = useMemo(() => {
+    const gl = detectSoftwareWebGL();
+    const dev = getBrowserDeviceInfo();
+    const recommended: GraphicsQuality =
+      !gl.supported || gl.isSoftwareGl ? 'low' : dev.category === 'mobile' ? 'medium' : 'high';
+    return { gl, dev, recommended };
+  }, []);
 
   const selectedAvatar = AVATAR_PROFILES.find((a) => a.id === activeId) || AVATAR_PROFILES[0];
 
@@ -27,30 +39,41 @@ export const AvatarSelectorModal: React.FC = () => {
           <div className="absolute inset-0 bg-gradient-to-b from-[#141416]/75 via-[#141416]/65 to-[#141416]/90" />
           <div className="relative z-10 space-y-2">
             <span className="font-latin text-[11px] uppercase tracking-[0.25em] text-[#C7A97E]">
-              ARMAN ATELIER · 3D FLAGSHIP
+              ARMAN ATELIER · NEO-TOKYO FLAGSHIP
             </span>
             <h1 className="text-2xl sm:text-3xl font-bold leading-tight">
               ورود به بوتیک تعاملی سه‌بعدی
             </h1>
             <p className="text-xs sm:text-sm leading-relaxed text-[#E4E4E7]">
-              آواتار خود را از میان ۶ شخصیت آماده انتخاب کنید، در سالن بوتیک قدم بزنید، لباس‌ها را روی مانکن بررسی کنید و همراه دوستانتان خرید کنید.
+              آواتار خود را انتخاب کنید، در سالن دوطبقه قدم بزنید، لباس‌ها را تن کاراکتر کنید و تصویر زنده خود را در آینه‌های قدی اتاق پرو ببینید.
             </p>
           </div>
 
           <div className="relative z-10 mt-6 border-t border-white/15 pt-4 space-y-2 text-xs text-[#D4D4D8]">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#C7A97E] shrink-0" />
-              <span>دوربین پیش‌فرض اول‌شخص با قابلیت تغییر به سوم‌شخص (کلید C)</span>
+              <span>آینه‌های قدی زنده با بازتاب واقعی کاراکتر و لباس (اول‌شخص و سوم‌شخص)</span>
             </div>
             <div className="flex items-center gap-2">
               <UserCheck className="w-4 h-4 text-[#C7A97E] shrink-0" />
-              <span>بدون نیاز به تنظیمات پیچیده چهره؛ انتخاب فوری و ذخیره در حساب شما</span>
+              <span>حرکت نرم انسانی، پلکان، پله‌برقی هوشمند و پرو سریع در اتاق پرو</span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-[#E5C89B]">
+              <Cpu className="w-4 h-4 text-[#C7A97E] shrink-0" />
+              <span>
+                وضعیت دستگاه: {capability.dev.labelFa} ·{' '}
+                {capability.gl.supported
+                  ? capability.gl.isSoftwareGl
+                    ? 'WebGL نرم‌افزاری (کیفیت بهینه)'
+                    : 'شتاب‌دهنده سخت‌افزاری WebGL آماده'
+                  : 'بدون WebGL (پیشنهاد فروشگاه کلاسیک)'}
+              </span>
             </div>
           </div>
         </div>
 
         {/* Left Selection Column */}
-        <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between space-y-6">
+        <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between space-y-5">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base sm:text-lg font-bold">انتخاب آواتار شخصیت (۶ پروفایل)</h2>
@@ -108,6 +131,37 @@ export const AvatarSelectorModal: React.FC = () => {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Quality & Reflection Readiness Selector */}
+            <div className="border border-[#141416]/12 bg-[#EFEAE2]/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#141416]">
+                کیفیت گرافیک و وضوح آینه‌ها:
+              </span>
+              <div className="flex items-center gap-1.5">
+                {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => {
+                  const labels: Record<GraphicsQuality, string> = {
+                    low: 'پایه (سریع)',
+                    medium: 'متعادل',
+                    high: 'بالا (آینه HD)',
+                  };
+                  return (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => setGraphicsQuality(q)}
+                      className={`px-2.5 py-1 text-[11px] font-semibold border transition-colors ${
+                        graphicsQuality === q
+                          ? 'border-[#141416] bg-[#141416] text-white'
+                          : 'border-[#141416]/15 bg-white text-[#141416]'
+                      }`}
+                    >
+                      {labels[q]}
+                      {capability.recommended === q ? ' ★' : ''}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

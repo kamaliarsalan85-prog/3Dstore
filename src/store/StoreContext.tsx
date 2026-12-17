@@ -48,6 +48,41 @@ import {
 } from '../utils/outfit';
 
 const AVATAR_OUTFIT_STORAGE_KEY = 'arman_avatar_outfit_v1';
+const STORE_3D_PREFS_KEY = 'arman_3d_prefs_v1';
+
+interface Stored3DPrefs {
+  hasEntered3D?: boolean;
+  avatarId?: string;
+  cameraMode?: CameraMode;
+  graphicsQuality?: GraphicsQuality;
+}
+
+function loadStored3DPrefs(): Stored3DPrefs {
+  try {
+    const raw = localStorage.getItem(STORE_3D_PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Stored3DPrefs;
+    const validAvatar = AVATAR_PROFILES.some((a) => a.id === parsed.avatarId) ? parsed.avatarId : undefined;
+    const validCamera =
+      parsed.cameraMode === 'first_person' || parsed.cameraMode === 'third_person'
+        ? parsed.cameraMode
+        : undefined;
+    const validQuality =
+      parsed.graphicsQuality === 'low' ||
+      parsed.graphicsQuality === 'medium' ||
+      parsed.graphicsQuality === 'high'
+        ? parsed.graphicsQuality
+        : undefined;
+    return {
+      hasEntered3D: parsed.hasEntered3D === true,
+      avatarId: validAvatar,
+      cameraMode: validCamera,
+      graphicsQuality: validQuality,
+    };
+  } catch {
+    return {};
+  }
+}
 
 export interface AdminSession {
   uid: string;
@@ -188,6 +223,7 @@ function parseRouteFromLocation(): { route: AppRoute; slug: string | null } {
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const initial = parseRouteFromLocation();
   const autostartParam = new URLSearchParams(window.location.search).get('autostart') === '1';
+  const saved3DPrefs = useMemo(() => loadStored3DPrefs(), []);
 
   const [route, setRoute] = useState<AppRoute>(initial.route);
   const [selectedProductSlug, setSelectedProductSlug] = useState<string | null>(initial.slug);
@@ -198,10 +234,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [mobileSessionPhone, setMobileSessionPhone] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  const [hasEntered3D, setHasEntered3D] = useState<boolean>(autostartParam);
-  const [selectedAvatarId, setSelectedAvatarId] = useState<string>(AVATAR_PROFILES[0].id);
-  const [cameraMode, setCameraModeState] = useState<CameraMode>('first_person');
-  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>('medium');
+  const [hasEntered3D, setHasEntered3D] = useState<boolean>(
+    autostartParam || Boolean(saved3DPrefs.hasEntered3D),
+  );
+  const [selectedAvatarId, setSelectedAvatarId] = useState<string>(
+    saved3DPrefs.avatarId || AVATAR_PROFILES[0].id,
+  );
+  const [cameraMode, setCameraModeState] = useState<CameraMode>(
+    saved3DPrefs.cameraMode || 'first_person',
+  );
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(
+    saved3DPrefs.graphicsQuality || 'medium',
+  );
 
   const [products, setProducts] = useState<Product[]>(SEED_PRODUCTS);
   const [categories, setCategories] = useState<Category[]>(SEED_CATEGORIES);
@@ -520,6 +564,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     firebaseUser?.displayName,
     avatarOutfitIds,
   ]);
+
+  useEffect(() => {
+    try {
+      const existing = loadStored3DPrefs();
+      const payload: Stored3DPrefs = {
+        hasEntered3D: Boolean(existing.hasEntered3D || (hasEntered3D && !autostartParam)),
+        avatarId: selectedAvatarId,
+        cameraMode,
+        graphicsQuality,
+      };
+      localStorage.setItem(STORE_3D_PREFS_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [hasEntered3D, autostartParam, selectedAvatarId, cameraMode, graphicsQuality]);
 
   const loginWithGoogle = useCallback(async () => {
     try {

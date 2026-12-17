@@ -6,8 +6,11 @@ import { CheckCircle2, History, Move, Plus, RotateCw, Save, Trash2, UploadCloud 
 import { useStore } from '../../store/StoreContext';
 import type {
   ArtworkPresetId,
+  MirrorFrameStyle,
+  MirrorReflectionProfile,
   StoreArtworkPanel,
   StoreLightingPreset,
+  StoreMirrorConfig,
   StoreObjectType,
   StoreSceneObject,
   StoreSceneVersion,
@@ -257,7 +260,14 @@ export const StoreEditor3D: React.FC<StoreEditor3DProps> = ({ scenes, onRefreshD
   }, []);
 
   const objectsStructureKey = `${draftScene.id}::${draftScene.objects
-    .map((o) => `${o.id}:${o.type}:${o.productIds.join(',')}`)
+    .map(
+      (o) =>
+        `${o.id}:${o.type}:${o.productIds.join(',')}:${
+          o.mirrorConfig
+            ? `${o.mirrorConfig.width ?? ''}_${o.mirrorConfig.height ?? ''}_${o.mirrorConfig.frameStyle ?? ''}_${o.mirrorConfig.enabled ?? true}`
+            : ''
+        }`,
+    )
     .join('|')}`;
 
   useEffect(() => {
@@ -280,13 +290,37 @@ export const StoreEditor3D: React.FC<StoreEditor3DProps> = ({ scenes, onRefreshD
     }));
   };
 
+  const updateSelectedMirrorConfig = (patch: Partial<StoreMirrorConfig>) => {
+    if (!selectedObjId) return;
+    setDraftScene((prev) => ({
+      ...prev,
+      objects: prev.objects.map((o) =>
+        o.id === selectedObjId
+          ? {
+              ...o,
+              mirrorConfig: {
+                width: 1.4,
+                height: 2.35,
+                frameStyle: 'bronze',
+                reflectionProfile: 'medium',
+                enabled: true,
+                ...o.mirrorConfig,
+                ...patch,
+              },
+            }
+          : o,
+      ),
+    }));
+  };
+
   const handleAddObject = (type: StoreObjectType, floorY = 0) => {
+    const isMirror = type === 'mirror';
     const newObj: StoreSceneObject = {
       id: `obj-${type}-${Date.now().toString().slice(-4)}`,
       type,
-      labelFa: `آیتم جدید (${type})`,
+      labelFa: isMirror ? 'آینه قدی جدید' : `آیتم جدید (${type})`,
       zoneId: floorY > 2 ? 'zone-mezzanine' : draftScene.zones[0]?.id || 'zone-island',
-      x: floorY > 2 ? 0 : 0,
+      x: 0,
       y: floorY,
       z: floorY > 2 ? -11.5 : 7.5,
       rotationY: 0,
@@ -294,7 +328,19 @@ export const StoreEditor3D: React.FC<StoreEditor3DProps> = ({ scenes, onRefreshD
       scaleY: 1,
       scaleZ: 1,
       collidable: true,
-      productIds: products[0] ? [products[0].id] : [],
+      productIds: !isMirror && products[0] ? [products[0].id] : [],
+      ...(isMirror
+        ? {
+            mirrorConfig: {
+              width: 1.45,
+              height: 2.35,
+              frameStyle: 'bronze',
+              reflectionProfile: 'medium',
+              enabled: true,
+              roomZoneId: floorY > 2 ? 'zone-mezzanine' : 'zone-fitting-room',
+            },
+          }
+        : {}),
     };
     setDraftScene((prev) => ({ ...prev, objects: [...prev.objects, newObj] }));
     setSelectedObjId(newObj.id);
@@ -445,6 +491,14 @@ export const StoreEditor3D: React.FC<StoreEditor3DProps> = ({ scenes, onRefreshD
             <Plus className="w-3.5 h-3.5 text-[#C81E24]" />
             <span>رگال طبقه دوم</span>
           </button>
+          <button
+            type="button"
+            onClick={() => handleAddObject('mirror', 0)}
+            className="flex items-center gap-1 border border-[#141416]/20 bg-[#FAF8F5] px-2.5 py-1.5 text-xs font-medium hover:border-[#9A7B4F]"
+          >
+            <Plus className="w-3.5 h-3.5 text-[#9A7B4F]" />
+            <span>آینه قدی</span>
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -591,6 +645,88 @@ export const StoreEditor3D: React.FC<StoreEditor3DProps> = ({ scenes, onRefreshD
                   />
                 </div>
               </div>
+
+              {selectedObj.type === 'mirror' && (
+                <div className="space-y-2.5 border border-[#9A7B4F]/30 bg-[#FAF8F5] p-2.5">
+                  <span className="block text-xs font-bold text-[#9A7B4F]">تنظیمات آینه بلادرنگ</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-[#52525B] mb-0.5">عرض (متر)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.7"
+                        max="3.2"
+                        value={selectedObj.mirrorConfig?.width ?? 1.4}
+                        onChange={(e) => updateSelectedMirrorConfig({ width: Number(e.target.value) })}
+                        className="w-full border border-[#141416]/20 bg-white px-1.5 py-1 text-xs font-mono"
+                        dir="ltr"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[#52525B] mb-0.5">ارتفاع (متر)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="1.4"
+                        max="3.0"
+                        value={selectedObj.mirrorConfig?.height ?? 2.35}
+                        onChange={(e) => updateSelectedMirrorConfig({ height: Number(e.target.value) })}
+                        className="w-full border border-[#141416]/20 bg-white px-1.5 py-1 text-xs font-mono"
+                        dir="ltr"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[#52525B] mb-0.5">نوع قاب</label>
+                      <select
+                        value={selectedObj.mirrorConfig?.frameStyle || 'bronze'}
+                        onChange={(e) =>
+                          updateSelectedMirrorConfig({ frameStyle: e.target.value as MirrorFrameStyle })
+                        }
+                        className="w-full border border-[#141416]/20 bg-white px-1.5 py-1 text-[11px]"
+                      >
+                        <option value="bronze">برنز لوکس</option>
+                        <option value="obsidian">مشکی مات</option>
+                        <option value="frameless">بدون قاب</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[#52525B] mb-0.5">پروفایل بازتاب</label>
+                      <select
+                        value={selectedObj.mirrorConfig?.reflectionProfile || 'medium'}
+                        onChange={(e) =>
+                          updateSelectedMirrorConfig({
+                            reflectionProfile: e.target.value as MirrorReflectionProfile,
+                          })
+                        }
+                        className="w-full border border-[#141416]/20 bg-white px-1.5 py-1 text-[11px]"
+                      >
+                        <option value="high">بالا (HD)</option>
+                        <option value="medium">متعادل</option>
+                        <option value="low">اقتصادی</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedObj.mirrorConfig?.enabled !== false}
+                        onChange={(e) => updateSelectedMirrorConfig({ enabled: e.target.checked })}
+                      />
+                      <span>بازتاب زنده فعال</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedObj.mirrorConfig?.isFittingMirror)}
+                        onChange={(e) => updateSelectedMirrorConfig({ isFittingMirror: e.target.checked })}
+                      />
+                      <span>آینه اتاق پرو</span>
+                    </label>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-[11px] text-[#52525B] mb-1">محصولات متصل به این استند</label>

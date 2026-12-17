@@ -21,7 +21,7 @@ export const ToastContainer: React.FC = () => {
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-4 left-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"
+      className="fixed bottom-4 left-4 z-50 flex flex-col gap-2 w-[min(14rem,calc(100vw-8.5rem))] sm:w-full sm:max-w-xs pointer-events-none"
     >
       {visible.map((n) => (
         <div

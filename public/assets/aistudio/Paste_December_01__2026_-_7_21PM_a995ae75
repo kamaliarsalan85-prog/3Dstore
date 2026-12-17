@@ -1,0 +1,1232 @@
+# MASTER PROMPT V2
+# REALISTIC 3D RETAIL EXPERIENCE, PHYSICS, MIRRORS & ADVANCED UX
+## Existing 3D Fashion E-Commerce Project Enhancement
+### Platform: Google AI Studio Build Mode
+
+---
+
+# ROLE AND MISSION
+
+Act as a principal 3D software architect, senior Three.js engineer, React Three Fiber specialist, real-time rendering engineer, character controller developer, physical interaction engineer, and senior UI/UX designer specializing in immersive e-commerce experiences.
+
+You are improving an EXISTING 3D fashion e-commerce application.
+
+Your mission is to upgrade the application to a professional, realistic, browser-based 3D shopping experience.
+
+The quality target is the technical and experiential standard demonstrated by the following reference projects:
+
+1. https://kings.univershq.com/
+2. https://3d.blackbork.com.tr/
+3. https://viniona.com/en/projeler/blackbork/
+4. https://aderlo.city/en/
+
+These websites are reference materials for:
+
+- 3D environment realism.
+- Natural character movement.
+- Interactive retail architecture.
+- Camera behavior.
+- Product interactions.
+- Spatial navigation.
+- User onboarding.
+- Responsive 3D experiences.
+- Commercial UI/UX.
+- Multi-floor navigation.
+- Integration between 3D shopping and conventional e-commerce.
+
+IMPORTANT INTELLECTUAL PROPERTY RULE:
+
+Use these projects to understand their design principles and interaction quality.
+
+Do not copy their proprietary source code, branding, characters, graphics, logos, or exact architectural designs.
+
+Build an original experience consistent with our existing Neo-Tokyo Luxury Anime Streetwear Boutique identity.
+
+The final result must look and behave like a professionally developed commercial product, not a basic 3D website demonstration.
+
+---
+
+# 1. FIRST: AUDIT THE EXISTING PROJECT
+
+Before writing or modifying any code, inspect the actual existing application.
+
+Inspect:
+
+- Complete repository structure.
+- package.json.
+- Installed dependencies.
+- Existing rendering engine.
+- Three.js version.
+- React Three Fiber version.
+- Renderer type.
+- Existing scene architecture.
+- Current camera implementation.
+- Character models.
+- Character animations.
+- Existing movement controller.
+- Collision detection.
+- Product interaction.
+- Product API.
+- Shopping cart integration.
+- Multiplayer infrastructure.
+- Virtual mannequin implementation.
+- Existing mirror implementation.
+- Administration scene editor.
+- Existing tests.
+
+Identify the actual cause of current problems.
+
+Specifically investigate why the avatar cannot be seen correctly inside mirrors.
+
+Do not assume the problem is related to a single file.
+
+Trace the rendering pipeline and understand how the current avatar, camera, scene, and objects are rendered.
+
+Create:
+
+3D_EXPERIENCE_AUDIT.md
+
+Include:
+
+1. Existing architecture.
+2. Current rendering pipeline.
+3. Existing movement system.
+4. Existing reflection implementation.
+5. Identified bugs.
+6. Performance bottlenecks.
+7. Required improvements.
+8. Files that need modification.
+9. Potential compatibility problems.
+
+IMPORTANT:
+
+If the repository is not available in the current workspace and cannot be accessed, do not invent its contents.
+
+Request that the actual source project be imported or connected before making project-specific changes.
+
+Do not create an unrelated replacement application.
+
+---
+
+# 2. REFERENCE-BASED EXPERIENCE DESIGN
+
+Study the reference projects and extract the following principles.
+
+## 2.1 The Kings – Spatial Navigation
+
+Reference:
+
+https://kings.univershq.com/
+
+Adopt:
+
+- A clear architectural entrance.
+- A natural starting position.
+- A visually understandable main shopping area.
+- Product displays positioned along accessible paths.
+- A subtle floor-level navigation guide.
+- Clear transitions between different areas.
+- A distinct VIP or private shopping area where appropriate.
+- A feeling of entering a physical retail environment.
+
+The customer should naturally understand where to walk and where to find products.
+
+Avoid excessive interface elements covering the 3D scene.
+
+## 2.2 BlackBörk Vi-Store – Physical Realism
+
+References:
+
+https://3d.blackbork.com.tr/
+
+https://viniona.com/en/projeler/blackbork/
+
+Implement the following principles:
+
+- Believable physical scale.
+- Accurate architectural proportions.
+- Realistic product placement.
+- Consistent materials.
+- Natural lighting.
+- Free movement.
+- Interactive product displays.
+- Proper distance-based interaction.
+- Responsive desktop and mobile experiences.
+- Minimal installation requirements.
+
+The scene should represent a physical retail space, not a game level.
+
+Products should occupy believable positions and have consistent real-world dimensions.
+
+## 2.3 Aderlo City – Retail UX
+
+Reference:
+
+https://aderlo.city/en/
+
+Adopt appropriate features:
+
+- Clear store entry experience.
+- Avatar selection.
+- Shared customer identity.
+- Multi-floor shopping.
+- Navigable stairs or escalators.
+- Glass elevator where appropriate.
+- Clearly identifiable store areas.
+- Product selection through nearby interaction.
+- Product information panels.
+- Size selection.
+- Cart integration.
+- Consistent shopping state between 3D and 2D.
+
+Do not implement any feature that is described by a reference website as a future feature and incorrectly present it as already proven technology.
+
+---
+
+# 3. CRITICAL FEATURE: REAL-TIME MIRROR SYSTEM
+
+This is the highest-priority requirement.
+
+The existing mirror behavior must be investigated and corrected.
+
+The customer must see a realistic live reflection of their own avatar when standing in front of a mirror.
+
+A decorative reflective material is not sufficient.
+
+A static image is not acceptable.
+
+A generic environment map is not a substitute for a real mirror.
+
+## 3.1 Expected Mirror Behavior
+
+When the customer approaches a full-length mirror:
+
+- The avatar must appear in the mirror.
+- The avatar must wear the same selected outfit.
+- Head movement must be reflected.
+- Body movement must be reflected.
+- Arm movement must be reflected.
+- Leg movement must be reflected.
+- Walking animation must match.
+- Idle animation must match.
+- Running animation must match.
+- Turning must be reflected.
+- Clothing must remain correctly attached.
+- Other visible players should be reflected where supported.
+- The surrounding store must also be reflected.
+
+The reflected image must update continuously as the customer moves.
+
+## 3.2 Technical Implementation
+
+Use proper planar real-time reflection.
+
+Preferred implementation for a WebGL-based Three.js application:
+
+THREE.Reflector
+
+Official documentation:
+
+https://threejs.org/docs/pages/Reflector.html
+
+For an application using WebGPU:
+
+Use the renderer-compatible ReflectorNode implementation.
+
+Official documentation:
+
+https://threejs.org/docs/pages/ReflectorNode.html
+
+Inspect the actual rendering architecture before choosing the implementation.
+
+If the application uses React Three Fiber, implement the reflection system in a way that integrates correctly with its render loop.
+
+A custom render-target implementation is acceptable when needed.
+
+The mirror must calculate the reflected camera view from the actual mirror plane.
+
+Its reflection must use the correct:
+
+- Plane position.
+- Plane normal.
+- Camera reflection matrix.
+- View transformation.
+- Projection transformation.
+- Oblique clipping plane.
+- Render target.
+- Reflection update cycle.
+
+Do not use a simple metallic MeshStandardMaterial as the final mirror.
+
+Do not use a static CubeCamera environment map as the mirror's main reflection.
+
+CubeCamera may be used for metallic environment reflections, but not as a replacement for an accurate planar mirror.
+
+## 3.3 CRITICAL: First-Person Avatar Visibility
+
+A frequent problem in first-person environments is hiding the avatar's head or body from the primary camera.
+
+The mirror must not inherit an incorrect visibility state.
+
+Implement an appropriate visibility or rendering-layer strategy so that:
+
+- The main camera avoids unwanted body clipping.
+- The mirror camera can render the complete avatar.
+- The avatar head remains visible in the reflection.
+- The avatar's face and clothes are correctly represented.
+- No duplicate avatar is created.
+- No artificial floating body appears.
+
+The reflected avatar must remain synchronized with the real avatar's world-space position, rotation, animation, and outfit.
+
+## 3.4 Mirror Self-Reflection Prevention
+
+Prevent recursive mirror rendering.
+
+During the mirror render pass:
+
+- Hide the mirror surface itself.
+- Render the rest of the scene.
+- Render the avatar.
+- Render other relevant objects.
+- Restore the mirror visibility.
+- Restore the original renderer state.
+
+Prevent rendering loops.
+
+Prevent black mirror surfaces.
+
+Prevent stale reflection textures.
+
+## 3.5 Mirror Material
+
+Design a professional full-length fashion mirror.
+
+Use:
+
+- Accurate neutral silver reflection.
+- Subtle realistic glass properties.
+- Appropriate reflective frame.
+- Realistic mirror depth.
+- Correct perspective.
+- Optional subtle imperfections.
+- Premium frame design consistent with the store interior.
+
+Do not make the mirror excessively dark, tinted, distorted, or blurry.
+
+## 3.6 Performance
+
+Mirror rendering is expensive.
+
+Implement adaptive reflection quality.
+
+Suggested starting profiles:
+
+Desktop High:
+- 1024px reflection resolution where hardware supports it.
+- Frequent updates while visible.
+- Accurate reflection.
+
+Desktop Medium:
+- 512px reflection resolution.
+- Adaptive update frequency.
+
+Mobile:
+- 256px or suitable lower-resolution reflection.
+- Update only when visible and relevant.
+- Lower-cost rendering path where necessary.
+
+These values must be configurable and benchmarked.
+
+Update reflections continuously while the mirror is visible and actively used.
+
+Do not leave the mirror permanently frozen after the first rendered frame.
+
+Dispose of render targets and GPU resources correctly when mirrors are removed or scenes are unloaded.
+
+## 3.7 Mirror Acceptance Test
+
+This test is mandatory.
+
+1. Load the 3D store.
+2. Select an avatar.
+3. Enter the fitting room.
+4. Stand approximately one meter in front of the mirror.
+5. Move left.
+6. Move right.
+7. Move backward.
+8. Move forward.
+9. Rotate the body.
+10. Raise an arm using an available animation.
+11. Switch idle and walking animations.
+12. Change the outfit.
+13. Observe the mirror.
+
+The reflection must follow all relevant changes.
+
+A mirror that only displays the environment without the avatar fails this requirement.
+
+---
+
+# 4. NATURAL HUMAN MOVEMENT SYSTEM
+
+Upgrade the existing player movement system.
+
+The character must move like a person inside a physical retail store.
+
+Avoid robotic, floating, sliding, or excessively abrupt movement.
+
+## 4.1 Movement Mechanics
+
+Implement:
+
+- Natural acceleration.
+- Natural deceleration.
+- Smooth movement transitions.
+- Direction-aware movement.
+- Correct body rotation.
+- Correct walking direction.
+- Running.
+- Backward movement.
+- Strafing.
+- Smooth stopping.
+- Ground contact.
+- Gravity where appropriate.
+- Consistent movement speed.
+
+Movement must be calculated using delta time or an appropriate fixed-time-step simulation.
+
+Do not make character speed depend on frame rate.
+
+## 4.2 Character Controller
+
+Use the existing character controller if reliable.
+
+If the current controller is fundamentally incorrect, replace only the relevant movement implementation.
+
+Use a capsule-based character collider or an appropriate existing physics implementation.
+
+Support:
+
+- Wall collision.
+- Rack collision.
+- Mannequin collision.
+- Display table collision.
+- Store boundary collision.
+- Stair and ramp movement.
+- Floor detection.
+- Safe navigation around corners.
+
+Prevent:
+
+- Walking through walls.
+- Walking through products.
+- Character sinking into the floor.
+- Floating above the floor.
+- Camera clipping.
+- Sudden teleportation.
+- Getting stuck between display objects.
+
+Use spatially appropriate collision geometry rather than making every decorative object a complex physics collider.
+
+## 4.3 Natural Acceleration
+
+The avatar should not reach full movement speed instantly.
+
+Use configurable:
+
+- Walk speed.
+- Run speed.
+- Acceleration.
+- Braking.
+- Rotation speed.
+- Camera sensitivity.
+
+Movement should feel responsive, not sluggish.
+
+## 4.4 Character Rotation
+
+The avatar should naturally face the direction of movement.
+
+Use smooth rotation interpolation.
+
+Preserve the customer's ability to look independently from movement when using first-person controls.
+
+Avoid unnatural instant 180-degree rotations unless specifically requested by the user.
+
+## 4.5 Camera Behavior
+
+Implement:
+
+- Smooth camera follow.
+- Correct eye height.
+- Stable camera horizon.
+- Collision-aware camera placement.
+- Sensible field of view.
+- Smooth camera transitions.
+- Appropriate third-person following distance.
+- Camera wall avoidance.
+
+Switching between First Person and Third Person must not reset the avatar position.
+
+The avatar's movement direction must remain consistent during camera switching.
+
+## 4.6 Animation State Machine
+
+Implement a reliable character animation state machine.
+
+States:
+
+- Idle.
+- Start Walking.
+- Walking.
+- Start Running.
+- Running.
+- Turning.
+- Stopping.
+- Interaction.
+- Inspecting.
+- Standing.
+
+Blend between animations.
+
+Avoid animation snapping.
+
+Synchronize animation speed with actual movement speed.
+
+Prevent foot sliding as much as practical.
+
+Avoid applying both root-motion movement and independent character-controller movement in a way that causes double displacement.
+
+## 4.7 Environmental Feedback
+
+Where appropriate, include:
+
+- Subtle footsteps.
+- Floor-appropriate footsteps.
+- Natural interaction sounds.
+- Subtle clothing and environment ambience.
+
+Allow users to mute audio.
+
+Do not make audio intrusive.
+
+---
+
+# 5. INTERACTION SYSTEM
+
+Build a reusable interaction system based on distance and object detection.
+
+When the user approaches an interactive object, show a contextual hint.
+
+Examples:
+
+- Press E to inspect.
+- Press E to view product.
+- Press E to use mirror.
+- Press E to enter fitting room.
+- Press E to use elevator.
+- Press E to interact.
+
+For mobile, replace keyboard prompts with suitable touch actions.
+
+Use raycasting or an appropriate spatial interaction mechanism.
+
+Objects should only become interactive when:
+
+- The user is sufficiently close.
+- The object is visible.
+- The interaction is allowed.
+- The user has the necessary permissions.
+
+Prevent random interactions with objects behind walls.
+
+Use a consistent interaction priority system.
+
+Do not open multiple overlapping product windows.
+
+---
+
+# 6. PRODUCT INTERACTION EXPERIENCE
+
+When the customer approaches a product display:
+
+1. Detect the product.
+2. Highlight the selected object.
+3. Display a clean interaction hint.
+4. Allow inspection.
+5. Open a product information panel.
+6. Display product images.
+7. Display available sizes.
+8. Display available colors.
+9. Display current price.
+10. Display discount when applicable.
+11. Display stock availability.
+12. Allow adding to cart.
+13. Allow opening full product information.
+14. Allow mannequin preview when assets support it.
+
+Product interactions must use the real backend.
+
+Do not create a separate 3D-only product catalog.
+
+Do not use fake prices or availability.
+
+The existing cart and product database remain the source of truth.
+
+## Product Information UI
+
+The product card should be:
+
+- Premium.
+- Compact.
+- RTL-aware.
+- Responsive.
+- Easy to close.
+- Easy to navigate.
+- Visually consistent with the storefront.
+
+Do not obstruct the entire 3D scene.
+
+Use accessible HTML components outside the canvas where possible.
+
+---
+
+# 7. VIRTUAL FITTING ROOM
+
+Improve the existing mannequin and fitting-room experience.
+
+Create a dedicated premium fashion fitting zone.
+
+Features:
+
+- Full-length mirror.
+- Proper lighting.
+- 360-degree avatar rotation.
+- Front view.
+- Back view.
+- Side view.
+- Outfit preview.
+- Color variation.
+- Compatible garment switching.
+- Current outfit summary.
+- Size information.
+- Add outfit items to cart.
+
+When supported 3D garment assets exist, attach them to a compatible character skeleton.
+
+Preserve the existing six predefined avatar choices:
+
+- Three male characters.
+- Three female characters.
+
+Do not implement a new avatar customization editor.
+
+Do not claim accurate body-fit prediction unless real sizing and garment-fitting systems have been implemented and validated.
+
+The mirror feature and virtual garment fitting must be treated as separate technical capabilities.
+
+An accurate mirror does not automatically mean accurate clothing simulation.
+
+---
+
+# 8. MULTI-FLOOR NAVIGATION
+
+Improve vertical navigation inside the existing store.
+
+If the architecture includes two floors, implement physically believable navigation.
+
+Support:
+
+- Staircases.
+- Escalators if included.
+- Elevators if included.
+- Upper-level balconies.
+- Floor navigation indicators.
+- Safe landing areas.
+- Correct movement transitions.
+
+Do not create decorative stairs that cannot actually be traversed.
+
+An elevator must have a functional interaction and a believable movement or transition.
+
+Prevent the camera from passing through floors.
+
+Make upper and lower floor locations understandable.
+
+---
+
+# 9. SCENE ARCHITECTURE AND REALISM
+
+Preserve the project's Neo-Tokyo Luxury Anime Streetwear Boutique identity.
+
+Improve environmental realism through:
+
+## Architecture
+
+- Realistic room proportions.
+- Physically believable wall thickness.
+- Proper ceiling heights.
+- Correct door dimensions.
+- Realistic stairs.
+- Display platforms.
+- Wall depth.
+- Glass surfaces.
+- Architectural details.
+
+## Materials
+
+Use physically based materials with appropriate:
+
+- Roughness.
+- Metalness.
+- Normal maps.
+- Texture scale.
+- Texture repetition.
+- Reflection.
+- Transparency.
+
+Avoid making every surface glossy.
+
+## Lighting
+
+Implement professional retail lighting.
+
+Use:
+
+- Ceiling spotlights.
+- Recessed LED strips.
+- Display lighting.
+- Warm ambient lighting.
+- Correct shadows.
+- Indirect lighting where practical.
+
+Keep lighting visually consistent between rooms.
+
+## Furniture
+
+Ensure racks, mannequins, tables, and display objects use believable dimensions.
+
+Products must sit on shelves or hang correctly.
+
+Prevent floating objects.
+
+Prevent visible intersections between clothing and furniture.
+
+---
+
+# 10. ADVANCED UI/UX DESIGN
+
+Improve the overall interaction design.
+
+The user should feel that they are visiting a sophisticated retail environment.
+
+## 10.1 Entry Screen
+
+Before entering the 3D store:
+
+- Detect device type.
+- Check WebGL support.
+- Estimate rendering capability where supported.
+- Offer recommended quality.
+- Display loading progress.
+- Explain navigation controls.
+- Allow entry to Classic Store Mode.
+
+Do not show unnecessary configuration screens to returning users.
+
+Remember appropriate preferences.
+
+## 10.2 Loading Screen
+
+Create a premium loading experience.
+
+Display:
+
+- Brand identity.
+- Loading progress.
+- Current loading stage.
+- Asset loading status.
+- Short helpful messages.
+
+Avoid indefinite loading.
+
+Display recoverable errors.
+
+Allow switching to Classic Store Mode when 3D loading fails.
+
+## 10.3 Navigation HUD
+
+Create a subtle interface.
+
+Desktop:
+
+- Small crosshair.
+- Movement instructions.
+- Interaction prompt.
+- Current location.
+- Store map.
+- Cart access.
+- User profile.
+- Camera selector.
+- Settings.
+
+Mobile:
+
+- Virtual joystick.
+- Camera control area.
+- Interaction button.
+- Map button.
+- Cart shortcut.
+- Compact menu.
+
+All controls must be responsive and avoid covering important 3D content.
+
+## 10.4 Product UI
+
+Use floating contextual cards when appropriate.
+
+The card must not move unpredictably or obscure the product.
+
+Support keyboard and mobile interaction.
+
+## 10.5 User Feedback
+
+Implement:
+
+- Toast notifications.
+- Loading indicators.
+- Error messages.
+- Success messages.
+- Interaction feedback.
+- Cart updates.
+- Inventory warnings.
+- Session status.
+
+Avoid intrusive popups.
+
+---
+
+# 11. STORE GUIDANCE AND DISCOVERY
+
+Customers must not feel lost inside the environment.
+
+Implement:
+
+- Clearly marked product zones.
+- Natural directional signage.
+- Optional subtle floor navigation guides.
+- Store map.
+- Floor selection.
+- Location indicators.
+- Return-to-entry option.
+- Fitting-room signs.
+- Featured product zones.
+
+Guidance should assist without forcing a linear route.
+
+Allow free exploration.
+
+---
+
+# 12. MULTIPLAYER AND SHARED MIRRORS
+
+Preserve the existing multiplayer architecture.
+
+When multiple users are in the same store:
+
+- Display nearby avatars.
+- Synchronize movement.
+- Synchronize animation states.
+- Display appropriate presence indicators.
+- Support group-shopping interactions.
+
+Where technically practical, mirrors should display nearby synchronized avatars as well.
+
+Prevent mirror rendering from duplicating players.
+
+Do not include unauthorized users or objects outside the mirror's visibility.
+
+Use the existing multiplayer server as the source of player state.
+
+Never create a second competing presence system.
+
+---
+
+# 13. RESPONSIVE RENDERING
+
+Maintain separate optimized rendering profiles.
+
+Desktop High:
+- Higher reflection quality.
+- Higher shadow quality.
+- More detailed assets.
+- Higher texture quality.
+- Full visual effects where appropriate.
+
+Desktop Medium:
+- Moderate shadow resolution.
+- Adaptive mirror updates.
+- Optimized assets.
+
+Mobile:
+- Reduced texture resolution.
+- Reduced mirror resolution.
+- Simplified shadows.
+- Smaller render workload.
+- Optimized geometry.
+- Touch controls.
+- Reduced post-processing.
+
+Implement adaptive quality switching.
+
+Monitor frame time.
+
+Do not wait for the frame rate to collapse before reducing quality.
+
+Keep a user-accessible graphics setting.
+
+The Classic Store must always remain available.
+
+---
+
+# 14. PERFORMANCE AND RESOURCE MANAGEMENT
+
+Optimize the rendering pipeline.
+
+Use appropriate:
+
+- Frustum culling.
+- LOD.
+- Geometry instancing.
+- Texture compression.
+- GLB optimization.
+- Mesh optimization.
+- Lazy loading.
+- Asset caching.
+- GPU resource disposal.
+- Draw-call reduction.
+- Visibility-based rendering.
+- Adaptive shadow quality.
+- Reflection update throttling.
+
+Avoid loading all product models at startup.
+
+Load assets based on visibility and distance.
+
+Ensure the scene can recover after switching between store zones.
+
+Prevent memory leaks when entering or leaving the fitting room.
+
+The mirror system must release render targets when disposed.
+
+Monitor:
+
+- FPS.
+- Frame time.
+- Draw calls.
+- Active geometries.
+- Active textures.
+- Memory usage where available.
+
+Use the measurements to justify performance decisions.
+
+---
+
+# 15. ADMINISTRATION INTEGRATION
+
+Extend the existing 3D Store Editor.
+
+Administrators must be able to manage:
+
+- Mirror locations.
+- Mirror dimensions.
+- Mirror frame style.
+- Mirror reflection quality.
+- Product displays.
+- Furniture.
+- Racks.
+- Mannequins.
+- Lighting presets.
+- Interaction points.
+- Navigation points.
+- Store zones.
+- Store signage.
+
+Use data-driven scene configuration.
+
+A mirror should have a persistent scene object definition.
+
+If database changes are needed:
+
+- Create safe Prisma migrations.
+- Preserve existing scene records.
+- Add rollback strategy.
+- Avoid destructive changes.
+
+Possible mirror object configuration:
+
+- Object ID.
+- Object type.
+- Position.
+- Rotation.
+- Width.
+- Height.
+- Reflection profile.
+- Enabled state.
+- Associated room.
+- Optional frame asset.
+
+Do not hardcode all mirrors into the scene source.
+
+---
+
+# 16. ENGINEERING RULES
+
+These rules are mandatory.
+
+1. Inspect before modifying.
+2. Preserve working application functionality.
+3. Do not rewrite the entire application.
+4. Do not replace real APIs with mock data.
+5. Do not duplicate shopping cart logic.
+6. Do not create decorative mirrors instead of working reflections.
+7. Do not use static textures as the main mirror solution.
+8. Do not use CubeCamera as a substitute for planar mirror reflection.
+9. Do not ignore first-person avatar visibility.
+10. Do not make movement frame-rate dependent.
+11. Do not allow characters to move through solid geometry.
+12. Do not implement fake garment fitting.
+13. Do not break authentication.
+14. Do not break checkout.
+15. Do not break inventory.
+16. Do not break multiplayer.
+17. Do not introduce unnecessary dependencies.
+18. Do not invent model asset paths.
+19. Do not hardcode production credentials.
+20. Do not mark untested functionality as completed.
+
+Use existing dependencies when they are suitable.
+
+If a new dependency is required, explain why and check compatibility before installing it.
+
+Preserve the project's current technology stack unless an actual architectural issue requires a controlled migration.
+
+---
+
+# 17. TESTING REQUIREMENTS
+
+Create a dedicated test plan.
+
+## Mirror Testing
+
+- Avatar appears in mirror.
+- Avatar moves correctly.
+- Avatar turns correctly.
+- Avatar animation is reflected.
+- Outfit changes appear.
+- Reflection updates continuously.
+- No black surfaces.
+- No recursive reflections.
+- No stale textures.
+- No severe flicker.
+- No visible camera distortion.
+
+## Movement Testing
+
+- Forward.
+- Backward.
+- Left.
+- Right.
+- Diagonal movement.
+- Acceleration.
+- Deceleration.
+- Running.
+- Collision.
+- Stairs.
+- Camera collision.
+- Floor detection.
+- Camera switching.
+
+## Interaction Testing
+
+- Product selection.
+- Product card.
+- Size selection.
+- Color selection.
+- Cart addition.
+- Fitting-room entrance.
+- Mirror interaction.
+- Store map.
+- Camera settings.
+
+## Responsive Testing
+
+- Desktop.
+- Laptop.
+- Tablet.
+- Mobile.
+
+## Existing Commerce Regression
+
+Verify:
+
+- Authentication.
+- Product APIs.
+- Cart.
+- Orders.
+- Checkout.
+- Inventory.
+- Administration.
+- Multiplayer.
+
+Do not allow a visual upgrade to break commercial functionality.
+
+Use automated tests wherever practical.
+
+For visual issues, provide before-and-after screenshots or recorded test evidence if supported by the environment.
+
+---
+
+# 18. REQUIRED DEVELOPMENT ORDER
+
+Perform the upgrade in this order.
+
+PHASE 1:
+Audit the existing code and document all current problems.
+
+PHASE 2:
+Fix the real-time mirror rendering and avatar visibility.
+
+PHASE 3:
+Improve character movement, collision, camera, and animation.
+
+PHASE 4:
+Improve product interaction and fitting-room behavior.
+
+PHASE 5:
+Improve architecture, lighting, materials, and object scale.
+
+PHASE 6:
+Improve store navigation and UI/UX.
+
+PHASE 7:
+Integrate improvements with the admin scene editor.
+
+PHASE 8:
+Optimize desktop and mobile performance.
+
+PHASE 9:
+Run regression tests across the entire application.
+
+Do not begin unrelated visual polish while a critical mirror or movement bug remains unresolved.
+
+---
+
+# 19. FINAL ACCEPTANCE CRITERIA
+
+The project is ready only when:
+
+A. THE MIRROR
+
+The avatar appears naturally in the mirror and its movement and animation are reflected correctly.
+
+B. MOVEMENT
+
+The character walks, turns, stops, and collides naturally.
+
+C. CAMERA
+
+First Person and Third Person remain smooth and stable.
+
+D. INTERACTION
+
+Products and store objects are genuinely interactive.
+
+E. FITTING ROOM
+
+The avatar can be inspected in a proper mirror environment and supported clothing can be previewed.
+
+F. REALISM
+
+The store has believable physical scale, lighting, materials, and spatial composition.
+
+G. USER EXPERIENCE
+
+The user understands how to enter, navigate, discover products, and shop.
+
+H. PERFORMANCE
+
+The application remains usable on supported desktop and mobile devices.
+
+I. COMPATIBILITY
+
+The original backend, shopping cart, checkout, authentication, multiplayer, and administration systems remain operational.
+
+---
+
+# 20. FINAL DELIVERABLES
+
+Produce:
+
+1. Fully implemented code changes.
+2. A working real-time mirror.
+3. Improved movement controller.
+4. Improved camera behavior.
+5. Improved interaction system.
+6. Improved fitting-room experience.
+7. Updated responsive UI.
+8. Updated admin integration where necessary.
+9. Automated tests where practical.
+10. Updated documentation.
+
+Create or update:
+
+- 3D_EXPERIENCE_AUDIT.md
+- MIRROR_IMPLEMENTATION.md
+- MOVEMENT_SYSTEM.md
+- UX_IMPROVEMENTS.md
+- PERFORMANCE_REPORT.md
+- TEST_REPORT.md
+- PROJECT_STATUS.md
+
+PROJECT_STATUS.md must distinguish:
+
+- Fully implemented.
+- Partially implemented.
+- Not implemented.
+- Blocked by missing assets or services.
+
+Do not claim success without verification.
+
+---
+
+# FINAL COMMAND
+
+Start by inspecting the current project.
+
+Identify why the existing mirror does not display the avatar naturally.
+
+Fix this fundamental issue using a correct real-time planar reflection implementation.
+
+Then improve character movement, collision, camera behavior, product interaction, and overall 3D retail UX.
+
+Use The Kings, BlackBörk Vi-Store, and Aderlo City as quality references, but develop an original implementation matching our premium Neo-Tokyo anime streetwear brand.
+
+Preserve all existing working application functionality.
+
+DO NOT JUST WRITE A REPORT.
+
+DO NOT JUST CREATE A DESIGN MOCKUP.
+
+MODIFY THE EXISTING SOURCE CODE.
+
+RUN THE APPLICATION.
+
+VERIFY THE MIRROR.
+
+VERIFY THE MOVEMENT.
+
+VERIFY THE SHOPPING INTERACTIONS.
+
+DELIVER THE ACTUAL WORKING UPGRADE.

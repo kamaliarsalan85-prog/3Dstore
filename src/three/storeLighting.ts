@@ -140,7 +140,11 @@ export function createStoreLighting(
   const upperGalleryLight = new THREE.PointLight('#FFE8C8', 3.6, 32, 1.25);
   upperGalleryLight.position.set(0, 7.8, -8.5);
 
-  group.add(islandLight, leftBayLight, rightBayLight, counterLight, upperGalleryLight);
+  // Neutral-warm Virtual Fitting Room mirror pool (true garment color rendering in mirror reflections)
+  const fittingRoomLight = new THREE.PointLight('#FFF2E0', 3.4, 14, 1.2);
+  fittingRoomLight.position.set(-11.8, 3.6, 9.6);
+
+  group.add(islandLight, leftBayLight, rightBayLight, counterLight, upperGalleryLight, fittingRoomLight);
   scene.add(group);
 
   const applyPreset = (preset: StoreLightingPreset) => {
@@ -170,6 +174,9 @@ export function createStoreLighting(
 
     upperGalleryLight.color.set(p.hemiSky);
     upperGalleryLight.intensity = p.accentIntensity * 0.92;
+
+    fittingRoomLight.color.set('#FFF4E6');
+    fittingRoomLight.intensity = Math.max(2.6, p.accentIntensity * 0.88);
   };
 
   applyPreset(initialPreset);

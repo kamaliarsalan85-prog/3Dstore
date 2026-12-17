@@ -23,6 +23,7 @@ interface OffscreenStudio {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   holder: THREE.Group;
+  isSoftwareGl: boolean;
 }
 
 let studio: OffscreenStudio | null = null;
@@ -75,7 +76,7 @@ function ensureStudio(): OffscreenStudio | null {
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 20);
 
-    studio = { renderer, scene, camera, holder };
+    studio = { renderer, scene, camera, holder, isSoftwareGl };
     return studio;
   } catch {
     webglDisabled = true;
@@ -104,6 +105,7 @@ function renderTaskNow(task: QueueTask): string {
   const mannequin = createDressedMannequin([effectiveProduct], {
     hidePlinth: true,
     studioCardSlot: effectiveProduct.garment3d.slot,
+    isSoftwareGl: st.isSoftwareGl,
   });
   st.holder.add(mannequin);
 

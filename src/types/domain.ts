@@ -284,6 +284,30 @@ export interface StoreZone {
   accentHex: string;
 }
 
+export type AvatarAnimState =
+  | 'idle'
+  | 'start_walk'
+  | 'walk'
+  | 'start_run'
+  | 'run'
+  | 'turn'
+  | 'stop'
+  | 'inspect'
+  | 'wave';
+
+export type MirrorFrameStyle = 'bronze' | 'obsidian' | 'frameless';
+export type MirrorReflectionProfile = 'low' | 'medium' | 'high';
+
+export interface StoreMirrorConfig {
+  width?: number;
+  height?: number;
+  frameStyle?: MirrorFrameStyle;
+  reflectionProfile?: MirrorReflectionProfile;
+  enabled?: boolean;
+  roomZoneId?: string;
+  isFittingMirror?: boolean;
+}
+
 export interface StoreSceneObject {
   id: string;
   type: StoreObjectType;
@@ -298,6 +322,7 @@ export interface StoreSceneObject {
   scaleZ: number;
   collidable: boolean;
   productIds: string[];
+  mirrorConfig?: StoreMirrorConfig;
 }
 
 export type StoreLightingPreset =

@@ -5,28 +5,30 @@ import {
   Compass,
   Eye,
   Film,
+  Hand,
   HelpCircle,
-  Lock,
   Map as MapIcon,
   MessageSquare,
-  Mouse,
   RotateCcw,
+  RotateCw,
   Share2,
   Shirt,
   ShoppingBag,
   Sparkles,
   Trash2,
   Users,
+  Volume2,
+  VolumeX,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { AVATAR_PROFILES } from '../../data/seedCatalog';
 import { useStore } from '../../store/StoreContext';
-import type { Product, StoreSceneObject } from '../../types/domain';
+import type { AvatarAnimState, Product, StoreSceneObject } from '../../types/domain';
 import {
   NEO_TOKYO_STAIRS,
   NEO_TOKYO_UPPER_ZONES,
-  findNearestInteractable,
-  resolvePlayerMovement3D,
   type ColliderBox,
 } from '../../utils/collision3d';
 import {
@@ -37,16 +39,39 @@ import {
   type EscalatorStatus,
 } from '../../utils/escalator';
 import { calculateDiscountedUnitPrice } from '../../utils/commerce';
+import { getProductVariantStock } from '../../utils/garmentPhysics';
+import { getBrowserDeviceInfo } from '../../utils/deviceDetection';
+import { findContextualInteractable, hasLineOfSight } from '../../utils/interaction3d';
+import {
+  createInitialLocomotionState,
+  resolveThirdPersonCameraPosition,
+  stepPlayerLocomotion,
+  toNetworkAnimState,
+  type PlayerLocomotionState,
+} from '../../utils/movementController';
 import { resolveEquippedProducts, type OutfitSlot } from '../../utils/outfit';
 import { formatToman, toPersianDigits } from '../../utils/persian';
+import { storeAudio } from '../../utils/storeAudio';
 import {
   animateAvatarRig,
   createAvatarRig,
   createHighlightRingMesh,
-  createStoreObjectMesh,
+  disposeBoutiqueSharedGeometries,
   type AvatarRigRefs,
+  type RackGarmentRuntimeHandle,
 } from '../../three/boutiqueModels';
 import { createCinematicCamera } from '../../three/cinematicCamera';
+import { disposeFabricMaterialsCache } from '../../three/fabricMaterials';
+import {
+  createIsolatedInspectProductMesh,
+  disposeGarmentAssetsCache,
+} from '../../three/garmentAssets';
+import { BoutiqueLodManager } from '../../three/lodManager';
+import {
+  createMirrorSystemManager,
+  MIRROR_ONLY_LAYER,
+  setObjectLayerRecursive,
+} from '../../three/mirrorSystem';
 import { createDarkMarbleTexture, createWalnutTexture, createZoneSignTexture } from '../../three/proceduralTextures';
 import { applyStudioEnvironment, detectSoftwareWebGL, scheduleAfterDraw } from '../../three/softwareGl';
 import { buildNeoTokyoStoreArchitecture } from '../../three/storeArchitecture';
@@ -89,14 +114,52 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const [webglUnsupported, setWebglUnsupported] = useState(false);
+  const [loadingStage, setLoadingStage] = useState<{ done: boolean; percent: number; label: string }>({
+    done: false,
+    percent: 25,
+    label: 'آماده‌سازی موتور رندر و شتاب‌دهنده سه‌بعدی...',
+  });
   const [inspectObject, setInspectObject] = useState<StoreSceneObject | null>(null);
-  const [nearbyObject, setNearbyObject] = useState<StoreSceneObject | null>(null);
+  const [activeMirrorInspect, setActiveMirrorInspect] = useState<StoreSceneObject | null>(null);
+  const [nearbyTarget, setNearbyTarget] = useState<{
+    object: StoreSceneObject;
+    kind: 'product' | 'mirror';
+  } | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [mouseLookEnabled, setMouseLookEnabled] = useState(true);
   const [cinematicMode, setCinematicMode] = useState(false);
-  const [isPointerLocked, setIsPointerLocked] = useState(false);
+  const [audioMuted, setAudioMuted] = useState(() => storeAudio.isMuted());
+  const [joyKnob, setJoyKnob] = useState<{ x: number; y: number; active: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+  });
+  const [perfTelemetry, setPerfTelemetry] = useState<{
+    fps: number;
+    mirrors: number;
+    drawCalls: number;
+    triangles: number;
+    geometries: number;
+    renderMs: number;
+    lod0: number;
+    lod1: number;
+    lod2: number;
+    culled: number;
+  }>({
+    fps: 60,
+    mirrors: 0,
+    drawCalls: 0,
+    triangles: 0,
+    geometries: 0,
+    renderMs: 0,
+    lod0: 0,
+    lod1: 0,
+    lod2: 0,
+    culled: 0,
+  });
+  const forceLod0 =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('lod') === 'off';
   const [escalatorHud, setEscalatorHud] = useState<EscalatorStatus>({
     active: false,
     direction: 'idle',
@@ -109,6 +172,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     y: number;
     z: number;
     yawDeg: number;
+    animState: AvatarAnimState;
     zoneName: string;
     floorLabel: string;
   }>({
@@ -116,6 +180,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     y: 0,
     z: activeScene.entryPoint.z,
     yawDeg: Math.round((activeScene.entryPoint.yaw * 180) / Math.PI),
+    animState: 'idle',
     zoneName: 'ورودی آتریوم نئو-توکیو',
     floorLabel: 'همکف',
   });
@@ -158,14 +223,28 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
   mySocketIdRef.current = mySocketId;
   const emitMoveRef = useRef(emitPlayerMove);
   emitMoveRef.current = emitPlayerMove;
-  const mouseLookEnabledRef = useRef(mouseLookEnabled);
-  mouseLookEnabledRef.current = mouseLookEnabled;
   const cinematicModeRef = useRef(cinematicMode);
   cinematicModeRef.current = cinematicMode;
   const setCinematicModeRef = useRef(setCinematicMode);
   setCinematicModeRef.current = setCinematicMode;
   const overlayOpenRef = useRef(false);
-  overlayOpenRef.current = Boolean(!hasEntered3D || guideOpen || inspectObject || mapOpen || wardrobeOpen);
+  overlayOpenRef.current = Boolean(
+    !hasEntered3D || guideOpen || inspectObject || mapOpen || wardrobeOpen,
+  );
+  const mirrorInspectRef = useRef<StoreSceneObject | null>(null);
+  mirrorInspectRef.current = activeMirrorInspect;
+  const inspectObjectRef = useRef<StoreSceneObject | null>(null);
+  inspectObjectRef.current = inspectObject;
+  const nearbyTargetIdRef = useRef<string | null>(null);
+  nearbyTargetIdRef.current = nearbyTarget?.object.id ?? null;
+
+  // 3D Garment Inspection & Isolation refs
+  const pendingPickedProductIdRef = useRef<string | null>(null);
+  const pendingPickedRackHandleRef = useRef<RackGarmentRuntimeHandle | null>(null);
+  const inspectYawRef = useRef<number>(0);
+  const inspectZoomRef = useRef<number>(1.0);
+  const inspectDraggingRef = useRef<boolean>(false);
+  const inspectLastPointerXRef = useRef<number>(0);
 
   useEffect(() => {
     if (!hasEntered3D) return;
@@ -189,20 +268,53 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     }
   };
 
-  // Player spatial state ref (supports two-story elevation y)
-  const playerStateRef = useRef({
-    x: activeScene.entryPoint.x,
-    y: 0,
-    z: activeScene.entryPoint.z,
-    yaw: activeScene.entryPoint.yaw,
-    pitch: 0.08,
-    animState: 'idle' as 'idle' | 'walk' | 'run' | 'inspect',
-  });
+  // Player spatial & locomotion state ref (supports two-story elevation y, smooth velocity & wave pose)
+  const playerStateRef = useRef<PlayerLocomotionState>(
+    createInitialLocomotionState(
+      activeScene.entryPoint.x,
+      0,
+      activeScene.entryPoint.z,
+      activeScene.entryPoint.yaw,
+    ),
+  );
+  const fittingSpinOffsetRef = useRef<number>(0);
+  const snapCameraNextFrameRef = useRef<boolean>(false);
 
   const virtualJoyRef = useRef<{ forward: number; strafe: number }>({ forward: 0, strafe: 0 });
   const dynamicGroupRef = useRef<THREE.Group | null>(null);
   const interactableMeshesRef = useRef<THREE.Object3D[]>([]);
   const collidersRef = useRef<ColliderBox[]>([]);
+
+  const focusShopperAtMirror = (mirrorObj: StoreSceneObject, playSound = true) => {
+    if (cinematicModeRef.current) setCinematicModeRef.current(false);
+    const nx = Math.sin(mirrorObj.rotationY);
+    const nz = Math.cos(mirrorObj.rotationY);
+    const b = sceneRef.current.bounds;
+    const targetX = THREE.MathUtils.clamp(mirrorObj.x + nx * 2.35, b.minX + 0.65, b.maxX - 0.65);
+    const targetZ = THREE.MathUtils.clamp(mirrorObj.z + nz * 2.35, b.minZ + 0.65, b.maxZ - 0.65);
+    const targetYaw = Math.atan2(nx, nz);
+
+    playerStateRef.current.x = targetX;
+    playerStateRef.current.y = mirrorObj.y;
+    playerStateRef.current.z = targetZ;
+    playerStateRef.current.vx = 0;
+    playerStateRef.current.vz = 0;
+    playerStateRef.current.speed = 0;
+    playerStateRef.current.yaw = targetYaw;
+    playerStateRef.current.avatarYaw = targetYaw;
+    playerStateRef.current.pitch = -0.04;
+    fittingSpinOffsetRef.current = 0;
+    snapCameraNextFrameRef.current = true;
+    setInspectObject(null);
+    setActiveMirrorInspect(mirrorObj);
+    if (playSound) storeAudio.playMirrorChime();
+  };
+
+  const triggerMirrorWave = () => {
+    playerStateRef.current.waveTimer = 2.6;
+    playerStateRef.current.animState = 'wave';
+    storeAudio.playInteractClick();
+  };
 
   const productsById = useMemo(
     () => Object.fromEntries(products.map((p) => [p.id, p])),
@@ -211,17 +323,39 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
 
   useEffect(() => {
     if (!inspectObject) return;
-    const firstProd = inspectObject.productIds.map((id) => productsById[id]).find(Boolean);
-    if (firstProd) {
-      setSelectedProductId(firstProd.id);
-      setSelectedSize(firstProd.sizes[0] || 'L');
-      setSelectedColorId(firstProd.colors[0]?.id || 'default');
+    const pickedId = pendingPickedProductIdRef.current;
+    pendingPickedProductIdRef.current = null;
+    const pickedProd =
+      (pickedId && inspectObject.productIds.includes(pickedId) ? productsById[pickedId] : undefined) ||
+      inspectObject.productIds.map((id) => productsById[id]).find(Boolean);
+    if (pickedProd) {
+      setSelectedProductId(pickedProd.id);
+      setSelectedSize(pickedProd.sizes[0] || 'L');
+      setSelectedColorId(pickedProd.colors[0]?.id || 'default');
+      inspectYawRef.current = 0;
+      inspectZoomRef.current = 1.0;
     }
   }, [inspectObject, productsById]);
 
   const activeInspectedProduct: Product | undefined =
     productsById[selectedProductId] ||
     inspectObject?.productIds.map((id) => productsById[id]).find(Boolean);
+
+  const activeInspectColorHex =
+    activeInspectedProduct?.colors.find((c) => c.id === selectedColorId)?.hex ||
+    activeInspectedProduct?.garment3d.baseColorHex ||
+    '#141518';
+
+  const inspectActiveRef = useRef<{
+    open: boolean;
+    product: Product | undefined;
+    colorHex: string;
+  }>({ open: false, product: undefined, colorHex: '#141518' });
+  inspectActiveRef.current = {
+    open: Boolean(inspectObject && activeInspectedProduct),
+    product: activeInspectedProduct,
+    colorHex: activeInspectColorHex,
+  };
 
   // Mount Three.js Neo-Tokyo Flagship Scene ONCE
   useEffect(() => {
@@ -244,6 +378,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = !isSoftwareGl && graphicsQuality !== 'low';
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.info.autoReset = false;
     mount.innerHTML = '';
     mount.appendChild(renderer.domElement);
 
@@ -256,8 +391,13 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
       0.1,
       110,
     );
-    camera.position.set(playerStateRef.current.x, 1.75, playerStateRef.current.z);
+    // Main viewer camera shows Layer 0 (world & 3rd-person avatars) and hides Layer 2 (1st-person full avatar shown ONLY inside Reflector mirrors)
+    camera.layers.enable(0);
+    camera.layers.disable(MIRROR_ONLY_LAYER);
+    camera.position.set(playerStateRef.current.x, 1.72, playerStateRef.current.z);
     camera.lookAt(0, 2.2, -2);
+
+    setLoadingStage({ done: false, percent: 55, label: 'ساخت معماری بوتیک نئو-توکیو و نورپردازی...' });
 
     const lightingRefs = createStoreLighting(
       scene,
@@ -270,13 +410,19 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     const walnutTex = createWalnutTexture(maxAniso);
     const darkMarbleTex = createDarkMarbleTexture(maxAniso, 2);
 
-    // Neo-Tokyo Two-Story Architecture Shell (Nero Marquina Marble, Walnut Slats, Glass Mezzanine, Staircase, Momiji Maple, Artworks)
+    // Neo-Tokyo Two-Story Architecture Shell (Nero Marquina Marble, Walnut Slats, Glass Mezzanine, Staircase, Fitting Room Alcove, Momiji Maple, Artworks)
     const arch = buildNeoTokyoStoreArchitecture(
       maxAniso,
       isSoftwareGl,
       sceneRef.current.artworkPanels,
     );
     scene.add(arch.shellGroup);
+
+    const mirrorManager = createMirrorSystemManager({
+      renderer,
+      quality: graphicsQuality,
+      isSoftwareGl,
+    });
 
     const highlightRing = createHighlightRingMesh();
     scene.add(highlightRing);
@@ -286,8 +432,23 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     scene.add(dynamicGroup);
 
     const signTextures: THREE.Texture[] = [];
+    let deviceInfo = getBrowserDeviceInfo();
+    const lodManager = new BoutiqueLodManager({
+      container: dynamicGroup,
+      quality: graphicsQuality,
+      deviceCategory: deviceInfo.category,
+      isSoftwareGl,
+      walnutTex,
+      darkMarbleTex,
+      mirrorManager,
+      forceAllLod0: forceLod0,
+    });
+
     const buildDynamicScene = () => {
+      lodManager.disposeAll();
+      mirrorManager.disposeAll();
       dynamicGroup.clear();
+      pendingPickedRackHandleRef.current = null;
       while (signTextures.length > 0) signTextures.pop()?.dispose();
       interactableMeshesRef.current = [];
 
@@ -298,25 +459,33 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
       lightingRefs.applyPreset(curScene.lightingPreset || 'neo_tokyo_atrium');
       arch.rebuildArtworks(curScene.artworkPanels);
 
-      // Sleek zone markers placed above ground/mezzanine aisles
+      // Sleek double-sided zone markers (two opposing FrontSide planes so Persian text never reads backwards)
+      const signGeo = new THREE.PlaneGeometry(2.6, 0.72);
       for (const z of curScene.zones) {
         if (z.id === 'zone-island') continue;
         const signTex = createZoneSignTexture(z.nameFa, z.accentHex);
         signTextures.push(signTex);
-        const signMesh = new THREE.Mesh(
-          new THREE.PlaneGeometry(2.6, 0.72),
-          new THREE.MeshStandardMaterial({ map: signTex, side: THREE.DoubleSide, roughness: 0.35 }),
-        );
-        signMesh.position.set(z.x, (z.y ?? 0) + 3.45, z.z);
-        dynamicGroup.add(signMesh);
+        const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35 });
+        const signGroup = new THREE.Group();
+        const frontFace = new THREE.Mesh(signGeo, signMat);
+        frontFace.position.z = 0.012;
+        const backFace = new THREE.Mesh(signGeo, signMat);
+        backFace.position.z = -0.012;
+        backFace.rotation.y = Math.PI;
+        signGroup.add(frontFace, backFace);
+        signGroup.position.set(z.x, (z.y ?? 0) + 3.45, z.z);
+        dynamicGroup.add(signGroup);
       }
 
+      const { interactableRoots } = lodManager.registerObjects(
+        curScene.objects,
+        prodMap,
+        camera.position,
+        performance.now(),
+      );
+      interactableMeshesRef.current = interactableRoots;
+
       for (const obj of curScene.objects) {
-        const mesh = createStoreObjectMesh(obj, prodMap, walnutTex, isSoftwareGl, darkMarbleTex);
-        dynamicGroup.add(mesh);
-        if (obj.productIds.length > 0) {
-          interactableMeshesRef.current.push(mesh);
-        }
         if (obj.collidable) {
           let baseW = 0.72;
           let baseD = 0.68;
@@ -335,6 +504,9 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
           } else if (obj.type === 'shelf') {
             baseW = 1.35;
             baseD = 0.48;
+          } else if (obj.type === 'mirror') {
+            baseW = (obj.mirrorConfig?.width ?? (obj.mirrorConfig?.isFittingMirror ? 1.85 : 1.24)) * 0.54;
+            baseD = 0.16;
           }
           const rot = Math.abs(Math.sin(obj.rotationY));
           const effW = rot > 0.5 ? baseD : baseW;
@@ -353,21 +525,53 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
       collidersRef.current = colliders;
     };
 
+    setLoadingStage({ done: false, percent: 85, label: 'راه‌اندازی آینه‌های بلادرنگ و آواتار...' });
     buildDynamicScene();
 
-    // Local Player Avatar (visible in Third Person, wearing equipped garments)
+    // Isolated 3D Product Inspection Stage (smooth pull-out from rack/display with studio lighting)
+    const inspectionStageGroup = new THREE.Group();
+    inspectionStageGroup.visible = false;
+    const inspectModelHolder = new THREE.Group();
+    const inspectStudioLight = new THREE.PointLight('#FFF5E2', 2.4, 4.8, 1.4);
+    inspectStudioLight.position.set(0.75, 0.85, 1.35);
+    inspectionStageGroup.add(inspectModelHolder, inspectStudioLight);
+    scene.add(inspectionStageGroup);
+
+    let inspectStageKey = '';
+    let inspectProgress = 0;
+    let hiddenRackHandle: RackGarmentRuntimeHandle | null = null;
+    const inspectOriginPos = new THREE.Vector3();
+    const inspectTargetPos = new THREE.Vector3();
+
+    // Local Player Avatar (visible in BOTH 1st-person inside mirrors via Layer 2 AND 3rd-person on Layer 0)
     let localAvatarId = avatarIdRef.current;
     let localOutfitKey = avatarOutfitKeyRef.current;
     let localAvatarProfile =
       AVATAR_PROFILES.find((a) => a.id === localAvatarId) || AVATAR_PROFILES[0];
-    let localRig = createAvatarRig(localAvatarProfile, avatarOutfitRef.current);
-    localRig.root.visible = cameraModeRef.current === 'third_person';
+    let localRig = createAvatarRig(localAvatarProfile, avatarOutfitRef.current, isSoftwareGl);
+    let lastLocalLayer = -1;
+    const syncLocalAvatarVisibilityAndLayer = (isCinematic: boolean) => {
+      if (isCinematic) {
+        localRig.root.visible = false;
+        return;
+      }
+      localRig.root.visible = true;
+      const targetLayer = cameraModeRef.current === 'first_person' ? MIRROR_ONLY_LAYER : 0;
+      if (lastLocalLayer !== targetLayer) {
+        setObjectLayerRecursive(localRig.root, targetLayer);
+        lastLocalLayer = targetLayer;
+      }
+    };
+    syncLocalAvatarVisibilityAndLayer(cinematicModeRef.current);
     scene.add(localRig.root);
 
     const remoteRigs = new Map<string, { rig: AvatarRigRefs; key: string }>();
     const cinematicCam = createCinematicCamera();
 
     const keysPressed = new Set<string>();
+    let pendingYawDelta = 0;
+    let pendingKeyETap = false;
+    let pendingKeyQTap = false;
     let isDragging = false;
     let dragDistance = 0;
     let lastPointerX = 0;
@@ -394,10 +598,18 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
       keysPressed.add(e.code);
 
       if (
-        cinematicModeRef.current &&
-        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)
+        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)
       ) {
-        setCinematicModeRef.current(false);
+        if (cinematicModeRef.current) setCinematicModeRef.current(false);
+        if (mirrorInspectRef.current && !['KeyQ', 'KeyE'].includes(e.code)) {
+          setActiveMirrorInspect(null);
+        }
+      }
+
+      if (e.code === 'KeyE' && !e.repeat) {
+        pendingKeyETap = true;
+      } else if (e.code === 'KeyQ' && !e.repeat) {
+        pendingKeyQTap = true;
       }
 
       if (e.code === 'KeyC') {
@@ -406,23 +618,32 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         );
       } else if (e.code === 'KeyV') {
         setCinematicModeRef.current((v) => !v);
+      } else if (e.code === 'KeyH') {
+        triggerMirrorWave();
       } else if (e.code === 'Tab') {
         e.preventDefault();
         setMapOpen((v) => !v);
-      } else if (e.code === 'KeyE') {
-        const nearest = findNearestInteractable(
-          playerStateRef.current.x,
-          playerStateRef.current.z,
-          sceneRef.current.objects.filter((o) => o.productIds.length > 0),
-          4.2,
-          playerStateRef.current.y,
-        );
-        if (nearest) {
-          playerStateRef.current.animState = 'inspect';
-          setInspectObject(nearest);
+      } else if (e.code === 'KeyF') {
+        const hit = findContextualInteractable({
+          playerX: playerStateRef.current.x,
+          playerY: playerStateRef.current.y,
+          playerZ: playerStateRef.current.z,
+          yaw: playerStateRef.current.yaw,
+          objects: sceneRef.current.objects,
+          colliders: collidersRef.current,
+        });
+        if (hit) {
+          if (hit.kind === 'mirror') {
+            focusShopperAtMirror(hit.object);
+          } else {
+            playerStateRef.current.animState = 'inspect';
+            storeAudio.playInteractClick();
+            setInspectObject(hit.object);
+          }
         }
       } else if (e.code === 'Escape') {
         setInspectObject(null);
+        setActiveMirrorInspect(null);
         setMapOpen(false);
         setWardrobeOpen(false);
         setGuideOpen(false);
@@ -432,11 +653,23 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
 
     const onKeyUp = (e: KeyboardEvent) => {
       keysPressed.delete(e.code);
+      if (e.code === 'KeyE' && pendingKeyETap) {
+        pendingYawDelta -= 0.18;
+        pendingKeyETap = false;
+      } else if (e.code === 'KeyQ' && pendingKeyQTap) {
+        pendingYawDelta += 0.18;
+        pendingKeyQTap = false;
+      }
     };
 
     const domEl = renderer.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
+      if (inspectActiveRef.current.open) {
+        inspectDraggingRef.current = true;
+        inspectLastPointerXRef.current = e.clientX;
+        return;
+      }
       if (overlayOpenRef.current) return;
       isDragging = true;
       dragDistance = 0;
@@ -447,6 +680,14 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (inspectActiveRef.current.open) {
+        if (inspectDraggingRef.current) {
+          const dx = e.clientX - inspectLastPointerXRef.current;
+          inspectLastPointerXRef.current = e.clientX;
+          inspectYawRef.current += dx * 0.014;
+        }
+        return;
+      }
       if (overlayOpenRef.current || cinematicModeRef.current) {
         lastHoverX = null;
         lastHoverY = null;
@@ -456,7 +697,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
       if (document.pointerLockElement === domEl) {
         const dx = e.movementX || 0;
         const dy = e.movementY || 0;
-        playerStateRef.current.yaw -= dx * 0.0028;
+        pendingYawDelta -= dx * 0.0028;
         playerStateRef.current.pitch = THREE.MathUtils.clamp(
           playerStateRef.current.pitch - dy * 0.0022,
           -0.62,
@@ -474,7 +715,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         lastHoverX = e.clientX;
         lastHoverY = e.clientY;
 
-        playerStateRef.current.yaw -= dx * 0.0045;
+        pendingYawDelta -= dx * 0.0045;
         playerStateRef.current.pitch = THREE.MathUtils.clamp(
           playerStateRef.current.pitch - dy * 0.0035,
           -0.62,
@@ -483,7 +724,12 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         return;
       }
 
-      if (mouseLookEnabledRef.current && e.pointerType !== 'touch' && e.target === domEl) {
+      // When Fitting Room mirror panel is open, pause hover-look so cursor moves cleanly over outfit buttons
+      if (
+        !mirrorInspectRef.current &&
+        e.pointerType !== 'touch' &&
+        e.target === domEl
+      ) {
         if (lastHoverX === null || lastHoverY === null) {
           lastHoverX = e.clientX;
           lastHoverY = e.clientY;
@@ -494,7 +740,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         lastHoverX = e.clientX;
         lastHoverY = e.clientY;
         if (Math.abs(dx) < 180 && Math.abs(dy) < 180) {
-          playerStateRef.current.yaw -= dx * 0.0034;
+          pendingYawDelta -= dx * 0.0034;
           playerStateRef.current.pitch = THREE.MathUtils.clamp(
             playerStateRef.current.pitch - dy * 0.0022,
             -0.62,
@@ -507,9 +753,21 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     const onPointerLeaveCanvas = () => {
       lastHoverX = null;
       lastHoverY = null;
+      inspectDraggingRef.current = false;
+    };
+
+    const onWheelCanvas = (e: WheelEvent) => {
+      if (!inspectActiveRef.current.open) return;
+      e.preventDefault();
+      inspectZoomRef.current = THREE.MathUtils.clamp(
+        inspectZoomRef.current - Math.sign(e.deltaY) * 0.1,
+        0.75,
+        1.85,
+      );
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      inspectDraggingRef.current = false;
       if (!isDragging) return;
       isDragging = false;
       if (dragDistance < 8) {
@@ -521,42 +779,81 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
           pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         }
         raycaster.setFromCamera(pointerNdc, camera);
-        const hits = raycaster.intersectObjects(interactableMeshesRef.current, true);
-        if (hits.length > 0) {
+        // Include architectural shellGroup so walls/columns/floors naturally occlude objects behind them
+        const hits = raycaster.intersectObjects([...interactableMeshesRef.current, arch.shellGroup], true);
+        if (hits.length > 0 && hits[0].distance <= 8.5) {
           let curr: THREE.Object3D | null = hits[0].object;
+          let pickedProductId: string | null = null;
+          let pickedRackHandle: RackGarmentRuntimeHandle | null = null;
+
           while (curr && !curr.userData?.sceneObject) {
+            if (!pickedProductId && typeof curr.userData?.productId === 'string') {
+              pickedProductId = curr.userData.productId;
+            }
             curr = curr.parent;
           }
           if (curr?.userData?.sceneObject) {
+            const targetObj = curr.userData.sceneObject as StoreSceneObject;
+            if (Array.isArray(curr.userData.rackGarmentItems)) {
+              const handles = curr.userData.rackGarmentItems as RackGarmentRuntimeHandle[];
+              let probe: THREE.Object3D | null = hits[0].object;
+              while (probe && probe !== curr) {
+                const match = handles.find((h) => h.garmentRoot === probe);
+                if (match) {
+                  pickedRackHandle = match;
+                  pickedProductId = match.product.id;
+                  break;
+                }
+                probe = probe.parent;
+              }
+            }
+
+            const losClear = hasLineOfSight({
+              ax: camera.position.x,
+              ay: camera.position.y,
+              az: camera.position.z,
+              bx: hits[0].point.x,
+              by: hits[0].point.y,
+              bz: hits[0].point.z,
+              colliders: collidersRef.current,
+              ignoreObjectId: targetObj.id,
+            });
+            if (!losClear) return;
+
             if (document.pointerLockElement === domEl) {
               document.exitPointerLock?.();
             }
             if (cinematicModeRef.current) setCinematicModeRef.current(false);
-            playerStateRef.current.animState = 'inspect';
-            setInspectObject(curr.userData.sceneObject as StoreSceneObject);
+
+            if (targetObj.type === 'mirror' && targetObj.mirrorConfig?.enabled !== false) {
+              focusShopperAtMirror(targetObj);
+            } else if (targetObj.productIds.length > 0) {
+              pendingPickedProductIdRef.current = pickedProductId;
+              pendingPickedRackHandleRef.current = pickedRackHandle;
+              playerStateRef.current.animState = 'inspect';
+              storeAudio.playInteractClick();
+              setActiveMirrorInspect(null);
+              setInspectObject(targetObj);
+            }
           }
         }
       }
-    };
-
-    const onPointerLockChange = () => {
-      setIsPointerLocked(document.pointerLockElement === domEl);
-      lastHoverX = null;
-      lastHoverY = null;
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     domEl.addEventListener('pointerdown', onPointerDown);
     domEl.addEventListener('pointerleave', onPointerLeaveCanvas);
+    domEl.addEventListener('wheel', onWheelCanvas, { passive: false });
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
-    document.addEventListener('pointerlockchange', onPointerLockChange);
 
     const onResize = () => {
       if (!mount) return;
       const w = mount.clientWidth || 1280;
       const h = mount.clientHeight || 720;
+      deviceInfo = getBrowserDeviceInfo();
+      lodManager.setDeviceCategory(deviceInfo.category);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -566,11 +863,24 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
 
     // Pre-allocated scratch vectors for zero GC render loop
     const forwardVec = new THREE.Vector3();
-    const rightVec = new THREE.Vector3();
     const desiredCamPos = new THREE.Vector3();
     const lookTarget = new THREE.Vector3();
+    const camRightVec = new THREE.Vector3();
+    const camUpVec = new THREE.Vector3();
     let lastSceneKey = sceneRef.current.id + sceneRef.current.updatedAt + sceneRef.current.lightingPreset;
     let lastHudSync = 0;
+    let frameCounter = 0;
+    let fpsAccumTime = 0;
+    let fpsAccumFrames = 0;
+    let measuredFps = 60;
+    let avgFrameTimeMs = 16.7;
+    let lastRenderCalls = 0;
+    let lastRenderTris = 0;
+    let lastGeoCount = 0;
+    let lastRenderMs = 0;
+    let slowFramesStreak = 0;
+    let adaptedDpr = false;
+    let firstFrameNotified = false;
     let rafId = 0;
     let timerId = 0;
     let disposed = false;
@@ -579,8 +889,28 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     const stepFrame = () => {
       if (disposed) return;
       const now = performance.now();
-      const dt = Math.min(0.08, Math.max(0.008, (now - prevTime) / 1000));
+      const rawDtSec = (now - prevTime) / 1000;
+      const dt = Math.min(0.08, Math.max(0.008, rawDtSec));
       prevTime = now;
+
+      // Adaptive performance telemetry & automatic DPR downscale if hardware GPU drops below 20fps sustained
+      fpsAccumTime += rawDtSec;
+      fpsAccumFrames += 1;
+      if (fpsAccumTime >= 1.0) {
+        measuredFps = Math.max(1, Math.round(fpsAccumFrames / fpsAccumTime));
+        avgFrameTimeMs = (fpsAccumTime * 1000) / fpsAccumFrames;
+        fpsAccumTime = 0;
+        fpsAccumFrames = 0;
+      }
+      if (!isSoftwareGl && !adaptedDpr && rawDtSec > 0.055) {
+        slowFramesStreak += 1;
+        if (slowFramesStreak > 40) {
+          renderer.setPixelRatio(1);
+          adaptedDpr = true;
+        }
+      } else {
+        slowFramesStreak = 0;
+      }
 
       const sceneKey = sceneRef.current.id + sceneRef.current.updatedAt + sceneRef.current.lightingPreset;
       if (sceneKey !== lastSceneKey) {
@@ -594,7 +924,8 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         scene.remove(localRig.root);
         localAvatarProfile =
           AVATAR_PROFILES.find((a) => a.id === localAvatarId) || AVATAR_PROFILES[0];
-        localRig = createAvatarRig(localAvatarProfile, avatarOutfitRef.current);
+        localRig = createAvatarRig(localAvatarProfile, avatarOutfitRef.current, isSoftwareGl);
+        lastLocalLayer = -1;
         scene.add(localRig.root);
       }
 
@@ -603,10 +934,6 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         cinematicStartSec = now / 1000;
       }
       prevCinematic = isCinematic;
-
-      const yaw = playerStateRef.current.yaw;
-      forwardVec.set(-Math.sin(yaw), 0, -Math.cos(yaw));
-      rightVec.set(Math.cos(yaw), 0, -Math.sin(yaw));
 
       if (!isCinematic) {
         currentEscStatus = evaluateEscalatorProximity(
@@ -624,60 +951,54 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         if (keysPressed.has('KeyD') || keysPressed.has('ArrowRight')) moveStrafe += 1;
         if (keysPressed.has('KeyA') || keysPressed.has('ArrowLeft')) moveStrafe -= 1;
 
-        if (keysPressed.has('KeyQ')) playerStateRef.current.yaw += 1.8 * dt;
-        if (keysPressed.has('KeyZ')) playerStateRef.current.yaw -= 1.8 * dt;
-
-        const isRunning = keysPressed.has('ShiftLeft') || keysPressed.has('ShiftRight');
-        const speed = isRunning ? 6.6 : 4.1;
-
-        const yawNow = playerStateRef.current.yaw;
-        forwardVec.set(-Math.sin(yawNow), 0, -Math.cos(yawNow));
-        rightVec.set(Math.cos(yawNow), 0, -Math.sin(yawNow));
-
-        const moveLen = Math.hypot(moveForward, moveStrafe);
-        let dx = 0;
-        let dz = 0;
-        if (moveLen > 0.01) {
-          const normF = moveForward / moveLen;
-          const normS = moveStrafe / moveLen;
-          dx = (forwardVec.x * normF + rightVec.x * normS) * speed * dt;
-          dz = (forwardVec.z * normF + rightVec.z * normS) * speed * dt;
-          playerStateRef.current.animState = isRunning ? 'run' : 'walk';
-        } else if (playerStateRef.current.animState !== 'inspect') {
-          playerStateRef.current.animState = 'idle';
+        let yawDelta = pendingYawDelta;
+        pendingYawDelta = 0;
+        if (keysPressed.has('KeyQ')) {
+          yawDelta += 1.9 * dt;
+          pendingKeyQTap = false;
+        }
+        if (keysPressed.has('KeyE') || keysPressed.has('KeyZ')) {
+          yawDelta -= 1.9 * dt;
+          pendingKeyETap = false;
         }
 
+        const isRunning = keysPressed.has('ShiftLeft') || keysPressed.has('ShiftRight');
+
+        let extraDx = 0;
+        let extraDz = 0;
         if (currentEscStatus.active && currentEscStatus.onRamp) {
           const escDelta = computeEscalatorRideDelta(
             currentEscStatus,
             dt,
             DEFAULT_NEO_TOKYO_ESCALATOR,
           );
-          dx += escDelta.dx;
-          dz += escDelta.dz;
+          extraDx = escDelta.dx;
+          extraDz = escDelta.dz;
         }
 
-        if (dx !== 0 || dz !== 0) {
-          const resolved = resolvePlayerMovement3D({
-            x: playerStateRef.current.x,
-            y: playerStateRef.current.y,
-            z: playerStateRef.current.z,
-            dx,
-            dz,
-            playerRadius: 0.45,
-            bounds: sceneRef.current.bounds,
-            colliders: collidersRef.current,
-            stairs: NEO_TOKYO_STAIRS,
-            upperZones: NEO_TOKYO_UPPER_ZONES,
-          });
-          playerStateRef.current.x = resolved.x;
-          playerStateRef.current.y = resolved.y;
-          playerStateRef.current.z = resolved.z;
-          if (playerStateRef.current.animState === 'inspect') {
-            playerStateRef.current.animState = 'walk';
-          }
+        const locoResult = stepPlayerLocomotion({
+          state: playerStateRef.current,
+          moveForward,
+          moveStrafe,
+          isRunning,
+          yawDelta,
+          cameraMode: cameraModeRef.current,
+          dt,
+          bounds: sceneRef.current.bounds,
+          colliders: collidersRef.current,
+          stairs: NEO_TOKYO_STAIRS,
+          upperZones: NEO_TOKYO_UPPER_ZONES,
+          extraDx,
+          extraDz,
+          inspecting: Boolean(overlayOpenRef.current || mirrorInspectRef.current),
+        });
+        playerStateRef.current = locoResult.state;
+
+        if (locoResult.didStep) {
+          storeAudio.playFootstep(isRunning);
         }
       } else {
+        pendingYawDelta = 0;
         currentEscStatus = {
           active: false,
           direction: 'idle',
@@ -689,37 +1010,48 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
       }
 
       const pState = playerStateRef.current;
-      localRig.root.visible = !isCinematic && cameraModeRef.current === 'third_person';
-      localRig.root.position.set(pState.x, pState.y, pState.z);
-      localRig.root.rotation.y = pState.yaw + Math.PI;
-      animateAvatarRig(localRig, pState.animState, now / 1000, dt);
+      forwardVec.set(-Math.sin(pState.yaw), 0, -Math.cos(pState.yaw));
 
-      const camLerp = 1 - Math.exp(-12 * dt);
+      syncLocalAvatarVisibilityAndLayer(isCinematic);
+      localRig.root.position.set(pState.x, pState.y, pState.z);
+      const bodySpin = mirrorInspectRef.current ? fittingSpinOffsetRef.current : 0;
+      localRig.root.rotation.y = pState.avatarYaw + Math.PI + bodySpin;
+      animateAvatarRig(localRig, pState.animState, now / 1000, dt, pState.speed);
+
+      const camLerp = 1 - Math.exp(-13 * dt);
+      const snapNow = snapCameraNextFrameRef.current;
+      snapCameraNextFrameRef.current = false;
+
       if (isCinematic) {
         cinematicCam.sample(now / 1000 - cinematicStartSec, desiredCamPos, lookTarget);
-        camera.position.lerp(desiredCamPos, Math.min(1, camLerp * 0.65));
+        if (snapNow) camera.position.copy(desiredCamPos);
+        else camera.position.lerp(desiredCamPos, Math.min(1, camLerp * 0.65));
         camera.lookAt(lookTarget);
       } else if (cameraModeRef.current === 'first_person') {
-        desiredCamPos.set(pState.x, pState.y + 1.68, pState.z);
-        camera.position.lerp(desiredCamPos, camLerp);
+        desiredCamPos.set(pState.x, pState.y + 1.66, pState.z);
+        if (snapNow) camera.position.copy(desiredCamPos);
+        else camera.position.lerp(desiredCamPos, camLerp);
         lookTarget.set(
           pState.x + forwardVec.x * 6,
-          pState.y + 1.68 + Math.sin(pState.pitch) * 5,
+          pState.y + 1.66 + Math.sin(pState.pitch) * 5,
           pState.z + forwardVec.z * 6,
         );
         camera.lookAt(lookTarget);
       } else {
-        const camBack = 3.2;
-        const rawX = pState.x - forwardVec.x * camBack;
-        const rawZ = pState.z - forwardVec.z * camBack;
-        const bounds = sceneRef.current.bounds;
-        desiredCamPos.set(
-          THREE.MathUtils.clamp(rawX, bounds.minX + 0.4, bounds.maxX - 0.4),
-          pState.y + 2.2 - pState.pitch * 1.1,
-          THREE.MathUtils.clamp(rawZ, bounds.minZ + 0.4, bounds.maxZ - 0.4),
-        );
-        camera.position.lerp(desiredCamPos, camLerp);
-        lookTarget.set(pState.x, pState.y + 1.4, pState.z);
+        const safeCam = resolveThirdPersonCameraPosition({
+          playerX: pState.x,
+          playerY: pState.y,
+          playerZ: pState.z,
+          yaw: pState.yaw,
+          pitch: pState.pitch,
+          desiredDistance: mirrorInspectRef.current ? 2.55 : 3.15,
+          bounds: sceneRef.current.bounds,
+          colliders: collidersRef.current,
+        });
+        desiredCamPos.set(safeCam.x, safeCam.y, safeCam.z);
+        if (snapNow) camera.position.copy(desiredCamPos);
+        else camera.position.lerp(desiredCamPos, camLerp);
+        lookTarget.set(pState.x, pState.y + 1.42, pState.z);
         camera.lookAt(lookTarget);
       }
 
@@ -735,7 +1067,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
           if (entry) scene.remove(entry.rig.root);
           const prof = AVATAR_PROFILES.find((a) => a.id === mp.avatarId) || AVATAR_PROFILES[1];
           const equipped = resolveEquippedProducts(mp.equippedProductIds, prodLookup);
-          const newRig = createAvatarRig(prof, equipped);
+          const newRig = createAvatarRig(prof, equipped, isSoftwareGl);
           newRig.root.position.set(
             entry ? entry.rig.root.position.x : mp.x,
             entry ? entry.rig.root.position.y : mp.y || 0,
@@ -761,26 +1093,149 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         }
       }
 
-      // Throttled HUD & Nearest Interactive Highlight Ring (<= 10Hz)
-      if (now - lastHudSync > 140) {
-        lastHudSync = now;
-        emitMoveRef.current(pState.x, pState.z, pState.yaw, pState.animState, undefined, pState.y);
+      // Adaptive 3-level LOD evaluation, frustum culling, streaming & distance-gated cloth physics
+      const timeSec = now / 1000;
+      lodManager.update({
+        camera,
+        playerX: pState.x,
+        playerY: pState.y,
+        playerZ: pState.z,
+        selectedObjectId: inspectObjectRef.current?.id ?? null,
+        contextualObjectId: nearbyTargetIdRef.current,
+        inspectedProductId: inspectActiveRef.current.product?.id ?? null,
+        nowMs: now,
+      });
+      lodManager.stepClothPhysics({
+        dt,
+        timeSec,
+        playerX: pState.x,
+        playerY: pState.y,
+        playerZ: pState.z,
+        playerSpeed: pState.speed,
+        isCinematic,
+      });
 
-        const nearest = isCinematic
-          ? null
-          : findNearestInteractable(
+      // Update Isolated 3D Garment Inspection Stage (smooth pull-out + live cloth motion + return on close)
+      const insState = inspectActiveRef.current;
+      if (insState.open && insState.product) {
+        const key = `${insState.product.id}::${insState.colorHex}`;
+        if (key !== inspectStageKey) {
+          inspectStageKey = key;
+          inspectModelHolder.clear();
+          inspectModelHolder.add(
+            createIsolatedInspectProductMesh(insState.product, insState.colorHex, isSoftwareGl),
+          );
+          if (hiddenRackHandle && hiddenRackHandle !== pendingPickedRackHandleRef.current) {
+            hiddenRackHandle.garmentRoot.visible = true;
+            hiddenRackHandle = null;
+          }
+          if (pendingPickedRackHandleRef.current) {
+            hiddenRackHandle = pendingPickedRackHandleRef.current;
+            pendingPickedRackHandleRef.current = null;
+          } else {
+            hiddenRackHandle = lodManager.findRackGarmentHandle(
+              insState.product.id,
               pState.x,
               pState.z,
-              sceneRef.current.objects.filter((o) => o.productIds.length > 0),
-              4.2,
-              pState.y,
+              6.0,
             );
-        setNearbyObject((prev) => (prev?.id === nearest?.id ? prev : nearest));
+          }
+          if (hiddenRackHandle) {
+            hiddenRackHandle.garmentRoot.visible = false;
+            hiddenRackHandle.swayPivot.getWorldPosition(inspectOriginPos);
+            inspectOriginPos.y -= 0.36;
+          } else {
+            inspectOriginPos.set(pState.x, pState.y + 1.25, pState.z);
+          }
+          if (inspectProgress < 0.05) inspectProgress = 0.05;
+        }
+        inspectProgress = Math.min(1, inspectProgress + dt * 3.4);
+      } else if (inspectProgress > 0) {
+        inspectProgress = Math.max(0, inspectProgress - dt * 3.8);
+        if (inspectProgress === 0) {
+          inspectionStageGroup.visible = false;
+          inspectStageKey = '';
+          inspectModelHolder.clear();
+          if (hiddenRackHandle) {
+            hiddenRackHandle.garmentRoot.visible = true;
+            hiddenRackHandle = null;
+          }
+        }
+      }
 
-        if (nearest) {
+      if (inspectProgress > 0 && inspectModelHolder.children.length > 0) {
+        inspectionStageGroup.visible = true;
+        camera.getWorldDirection(forwardVec);
+        camRightVec.crossVectors(forwardVec, camera.up).normalize();
+        camUpVec.crossVectors(camRightVec, forwardVec).normalize();
+
+        const isDesktopWide = (mount.clientWidth || 1280) >= 820;
+        const zoomDist = 1.42 / THREE.MathUtils.clamp(inspectZoomRef.current, 0.75, 1.85);
+        const sideOffset = isDesktopWide ? 0.34 : 0.04;
+        inspectTargetPos
+          .copy(camera.position)
+          .addScaledVector(forwardVec, zoomDist)
+          .addScaledVector(camRightVec, sideOffset)
+          .addScaledVector(camUpVec, -0.04);
+
+        const eased = 1 - Math.pow(1 - inspectProgress, 3);
+        inspectionStageGroup.position.lerpVectors(inspectOriginPos, inspectTargetPos, eased);
+
+        if (!inspectDraggingRef.current && insState.open) {
+          inspectYawRef.current += dt * 0.24;
+        }
+        const baseCamYaw = Math.atan2(
+          camera.position.x - inspectTargetPos.x,
+          camera.position.z - inspectTargetPos.z,
+        );
+        inspectModelHolder.rotation.y = baseCamYaw + inspectYawRef.current;
+        // Subtle gentle cloth breath motion on the isolated piece
+        inspectModelHolder.rotation.x = Math.sin(timeSec * 1.9) * 0.024;
+        inspectModelHolder.rotation.z = Math.cos(timeSec * 1.45) * 0.018;
+      }
+
+      // Throttled HUD & Contextual Line-of-Sight Target Ring (<= 8Hz)
+      if (now - lastHudSync > 140) {
+        lastHudSync = now;
+        emitMoveRef.current(
+          pState.x,
+          pState.z,
+          pState.avatarYaw,
+          toNetworkAnimState(pState.animState),
+          undefined,
+          pState.y,
+        );
+
+        const nearestCtx = isCinematic
+          ? null
+          : findContextualInteractable({
+              playerX: pState.x,
+              playerY: pState.y,
+              playerZ: pState.z,
+              yaw: pState.yaw,
+              objects: sceneRef.current.objects,
+              colliders: collidersRef.current,
+            });
+        setNearbyTarget((prev) =>
+          prev?.object.id === nearestCtx?.object.id && prev?.kind === nearestCtx?.kind
+            ? prev
+            : nearestCtx
+              ? { object: nearestCtx.object, kind: nearestCtx.kind }
+              : null,
+        );
+
+        if (nearestCtx) {
+          const nObj = nearestCtx.object;
           highlightRing.visible = true;
-          highlightRing.position.set(nearest.x, nearest.y + 0.03, nearest.z);
-          const s = nearest.type === 'island' ? 3.5 : nearest.type === 'vitrine' ? 1.35 : 0.9;
+          highlightRing.position.set(nObj.x, nObj.y + 0.03, nObj.z);
+          const s =
+            nObj.type === 'island'
+              ? 3.5
+              : nObj.type === 'vitrine'
+                ? 1.35
+                : nObj.type === 'mirror'
+                  ? 1.15
+                  : 0.9;
           highlightRing.scale.set(s, s, 1);
         } else {
           highlightRing.visible = false;
@@ -815,12 +1270,57 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
           y: pState.y,
           z: pState.z,
           yawDeg: Math.round((pState.yaw * 180) / Math.PI),
+          animState: pState.animState,
           zoneName: activeZone ? activeZone.nameFa : pState.y > 3.65 ? 'گالری طبقه دوم' : 'آتریوم مرکزی نئو-توکیو',
           floorLabel,
         });
+
+        const lodSnapForHud = lodManager.getMetrics();
+        setPerfTelemetry({
+          fps: measuredFps,
+          mirrors: mirrorManager.getActiveMirrorCount(),
+          drawCalls: lastRenderCalls,
+          triangles: lastRenderTris,
+          geometries: lastGeoCount,
+          renderMs: Number(lastRenderMs.toFixed(2)),
+          lod0: lodSnapForHud.lod0,
+          lod1: lodSnapForHud.lod1,
+          lod2: lodSnapForHud.lod2,
+          culled: lodSnapForHud.culled,
+        });
       }
 
+      // Guard and prepare planar Reflectors for this frame, then render full live scene + mirrors
+      const cpuUpdateMs = Math.max(0, performance.now() - now);
+      mirrorManager.beginFrame(frameCounter++);
+      renderer.info.reset();
+      const renderStartMs = performance.now();
       renderer.render(scene, camera);
+      lastRenderMs = performance.now() - renderStartMs;
+      lastRenderCalls = renderer.info.render.calls;
+      lastRenderTris = renderer.info.render.triangles;
+      lastGeoCount = renderer.info.memory.geometries;
+      const lodSnap = lodManager.getMetrics();
+      (window as unknown as Record<string, unknown>).__BOUTIQUE_PERF__ = {
+        lodMode: forceLod0 ? 'off' : 'adaptive',
+        deviceCategory: deviceInfo.category,
+        quality: graphicsQuality,
+        fps: measuredFps,
+        frameTimeMs: Number(avgFrameTimeMs.toFixed(2)),
+        cpuFrameMs: Number((cpuUpdateMs + lastRenderMs).toFixed(2)),
+        drawCalls: lastRenderCalls,
+        triangles: lastRenderTris,
+        geometries: lastGeoCount,
+        renderMs: Number(lastRenderMs.toFixed(2)),
+        mirrors: mirrorManager.getActiveMirrorCount(),
+        playerPos: { x: Number(pState.x.toFixed(2)), y: Number(pState.y.toFixed(2)), z: Number(pState.z.toFixed(2)) },
+        ...lodSnap,
+      };
+
+      if (!firstFrameNotified) {
+        firstFrameNotified = true;
+        setLoadingStage({ done: true, percent: 100, label: 'آماده' });
+      }
 
       if (isSoftwareGl) {
         scheduleAfterDraw(renderer, stepFrame, (id) => {
@@ -844,10 +1344,15 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
       window.removeEventListener('keyup', onKeyUp);
       domEl.removeEventListener('pointerdown', onPointerDown);
       domEl.removeEventListener('pointerleave', onPointerLeaveCanvas);
+      domEl.removeEventListener('wheel', onWheelCanvas);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
-      document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('resize', onResize);
+      lodManager.disposeAll();
+      mirrorManager.disposeAll();
+      disposeBoutiqueSharedGeometries();
+      disposeGarmentAssetsCache();
+      disposeFabricMaterialsCache();
       while (signTextures.length > 0) signTextures.pop()?.dispose();
       highlightRing.geometry.dispose();
       (highlightRing.material as THREE.Material).dispose();
@@ -879,12 +1384,39 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
     );
   }
 
+  const handleJoystickMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = rect.width * 0.36;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const clampedDist = Math.min(maxR, dist);
+    const angle = Math.atan2(dy, dx);
+    const kx = dist > 2 ? Math.cos(angle) * clampedDist : 0;
+    const ky = dist > 2 ? Math.sin(angle) * clampedDist : 0;
+    const normStrafe = maxR > 0 ? kx / maxR : 0;
+    const normForward = maxR > 0 ? -ky / maxR : 0;
+    virtualJoyRef.current.forward = Math.abs(normForward) < 0.08 ? 0 : normForward;
+    virtualJoyRef.current.strafe = Math.abs(normStrafe) < 0.08 ? 0 : normStrafe;
+    setJoyKnob({ x: kx, y: ky, active: true });
+  };
+
+  const resetJoystick = () => {
+    virtualJoyRef.current.forward = 0;
+    virtualJoyRef.current.strafe = 0;
+    setJoyKnob({ x: 0, y: 0, active: false });
+  };
+
   return (
     <div
       className="relative h-[calc(100vh-4rem)] min-h-[540px] w-full overflow-hidden bg-[#111216]"
       data-testid="boutique-3d-viewport"
-      data-state="running"
+      data-state={loadingStage.done ? 'running' : 'loading'}
       data-mode={cinematicMode ? 'cinematic' : 'interactive'}
+      data-camera={cameraMode}
+      data-anim={playerCoords.animState}
       data-floor={playerCoords.floorLabel}
       data-escalator={
         escalatorHud.active
@@ -892,6 +1424,17 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
           : 'idle'
       }
       data-yaw={playerCoords.yawDeg}
+      data-mirrors={perfTelemetry.mirrors}
+      data-fps={perfTelemetry.fps}
+      data-drawcalls={perfTelemetry.drawCalls}
+      data-triangles={perfTelemetry.triangles}
+      data-geometries={perfTelemetry.geometries}
+      data-render-ms={perfTelemetry.renderMs}
+      data-lod-mode={forceLod0 ? 'off' : 'adaptive'}
+      data-lod0={perfTelemetry.lod0}
+      data-lod1={perfTelemetry.lod1}
+      data-lod2={perfTelemetry.lod2}
+      data-culled={perfTelemetry.culled}
     >
       {/* Dedicated WebGL Canvas Container */}
       <div
@@ -900,14 +1443,28 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         className="h-full w-full touch-none cursor-crosshair"
       />
 
-      {isPointerLocked && !cinematicMode && (
+      {/* Staged 3D Engine Loading Overlay */}
+      {!loadingStage.done && (
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-1/2 z-20 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#FAF8F5] bg-[#C81E24]/85 shadow"
-        />
+          data-testid="boutique-3d-loading"
+          className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#111216] px-6 text-center text-[#FAF8F5]"
+        >
+          <div className="w-full max-w-sm space-y-4 border border-[#B58E58]/35 bg-[#16171C] p-6 shadow-2xl">
+            <span className="text-[11px] font-semibold tracking-wider text-[#E5B96E]">
+              ARMAN ATELIER · NEO-TOKYO 3D
+            </span>
+            <h2 className="text-base font-bold">{loadingStage.label}</h2>
+            <div className="h-1.5 w-full overflow-hidden bg-white/10">
+              <div
+                className="h-full bg-[#C81E24] transition-all duration-300"
+                style={{ width: `${loadingStage.percent}%` }}
+              />
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* Top-Right Compact Zone & Floor Badge (Solid rgba, no backdrop-blur) */}
+      {/* Top-Right Compact Zone & Floor Badge (Solid rgba, zero backdrop-blur) */}
       <div className="pointer-events-none absolute top-4 right-4 z-20 flex flex-col gap-2 max-w-xs">
         <div className="pointer-events-auto border border-[#B58E58]/35 bg-[#111216]/92 px-4 py-2.5 text-[#FAF8F5] shadow-md">
           <div className="flex items-center justify-between gap-4">
@@ -919,7 +1476,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
           <p className="mt-1 text-[11px] text-[#A1A1AA]">
             {cinematicMode
               ? 'حالت نمایش سینمایی · برای بازگشت به خرید، کلید WASD یا دکمه توقف را بزنید'
-              : 'حرکت: WASD / پلکان · چرخش: ماوس · بررسی: E یا کلیک'}
+              : 'حرکت: WASD · چرخش: Q/E · نما: C · دست: H · انتخاب: F یا کلیک'}
           </p>
         </div>
 
@@ -942,12 +1499,12 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
       </div>
 
       {/* Top-Left Compact Controls Bar */}
-      <div className="absolute top-24 sm:top-4 left-4 right-4 sm:right-auto sm:max-w-[calc(100%-22rem)] z-20 flex flex-wrap items-center gap-2">
+      <div className="absolute top-24 sm:top-4 left-4 right-4 sm:right-auto sm:max-w-[calc(100%-21.5rem)] z-20 flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           onClick={() => setCinematicMode((v) => !v)}
           aria-pressed={cinematicMode}
-          className={`flex items-center gap-1.5 border px-3 py-2 text-xs font-semibold shadow transition-colors ${
+          className={`flex items-center gap-1 border px-2.5 py-1.5 text-[11px] font-semibold shadow transition-colors ${
             cinematicMode
               ? 'border-[#C81E24] bg-[#C81E24] text-white'
               : 'border-[#B58E58]/50 bg-[#111216]/92 text-[#FAF8F5] hover:border-[#E5B96E]'
@@ -955,49 +1512,13 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
           aria-label="حالت تور سینمایی بوتیک"
         >
           <Film className="w-3.5 h-3.5 text-[#E5B96E]" />
-          <span>{cinematicMode ? 'خروج از تور سینمایی' : 'تور سینمایی (V)'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMouseLookEnabled((v) => !v)}
-          aria-pressed={mouseLookEnabled}
-          className={`flex items-center gap-1.5 border px-3 py-2 text-xs font-semibold shadow transition-colors ${
-            mouseLookEnabled
-              ? 'border-[#B58E58] bg-[#111216]/92 text-[#FAF8F5]'
-              : 'border-[#141416]/20 bg-[#FAF8F5]/95 text-[#141416] hover:border-[#9A7B4F]'
-          }`}
-          aria-label="چرخش دوربین با حرکت ماوس"
-        >
-          <Mouse className="w-3.5 h-3.5 text-[#E5B96E]" />
-          <span>{mouseLookEnabled ? 'ماوس: روشن' : 'ماوس: خاموش'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            const canvasEl = canvasMountRef.current?.querySelector('canvas');
-            if (canvasEl && typeof canvasEl.requestPointerLock === 'function') {
-              try {
-                void Promise.resolve(canvasEl.requestPointerLock()).catch(() => {
-                  pushToast('نمای آزاد فعال است', 'برای چرخش می‌توانید بدون قفل نشانگر، ماوس را حرکت دهید.', 'info');
-                });
-              } catch {
-                pushToast('نمای آزاد فعال است', 'برای چرخش ماوس را حرکت دهید.', 'info');
-              }
-            }
-          }}
-          className="hidden sm:flex items-center gap-1.5 border border-[#141416]/20 bg-[#FAF8F5]/95 px-3 py-2 text-xs font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
-          aria-label="قفل نشانگر برای چرخش ۳۶۰ درجه"
-        >
-          <Lock className="w-3.5 h-3.5 text-[#9A7B4F]" />
-          <span>{isPointerLocked ? 'خروج با ESC' : 'قفل نشانگر'}</span>
+          <span>{cinematicMode ? 'توقف تور' : 'تور (V)'}</span>
         </button>
 
         <button
           type="button"
           onClick={() => setCameraMode(cameraMode === 'first_person' ? 'third_person' : 'first_person')}
-          className="flex items-center gap-1.5 border border-[#141416]/20 bg-[#FAF8F5]/95 px-3 py-2 text-xs font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
+          className="flex items-center gap-1 border border-[#141416]/20 bg-[#FAF8F5]/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
           aria-label="تغییر نمای دوربین"
         >
           <Camera className="w-3.5 h-3.5 text-[#9A7B4F]" />
@@ -1006,8 +1527,18 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
 
         <button
           type="button"
+          onClick={triggerMirrorWave}
+          className="flex items-center gap-1 border border-[#B58E58]/50 bg-[#111216]/92 px-2.5 py-1.5 text-[11px] font-semibold text-[#FAF8F5] shadow hover:border-[#E5B96E]"
+          aria-label="بالا بردن دست جلوی آینه"
+        >
+          <Hand className="w-3.5 h-3.5 text-[#E5B96E]" />
+          <span>دست (H)</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setWardrobeOpen(true)}
-          className={`flex items-center gap-1.5 border px-3 py-2 text-xs font-semibold shadow transition-colors ${
+          className={`flex items-center gap-1 border px-2.5 py-1.5 text-[11px] font-semibold shadow transition-colors ${
             avatarOutfitList.length > 0
               ? 'border-[#C81E24] bg-[#111216]/95 text-[#FAF8F5]'
               : 'border-[#141416]/20 bg-[#FAF8F5]/95 text-[#141416] hover:border-[#9A7B4F]'
@@ -1024,7 +1555,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         <button
           type="button"
           onClick={() => setMapOpen((v) => !v)}
-          className="flex items-center gap-1.5 border border-[#141416]/20 bg-[#FAF8F5]/95 px-3 py-2 text-xs font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
+          className="flex items-center gap-1 border border-[#141416]/20 bg-[#FAF8F5]/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
           aria-label="نقشه بوتیک"
         >
           <MapIcon className="w-3.5 h-3.5 text-[#9A7B4F]" />
@@ -1033,29 +1564,42 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
 
         <button
           type="button"
+          onClick={() => {
+            const next = !audioMuted;
+            storeAudio.setMuted(next);
+            setAudioMuted(next);
+          }}
+          className="flex items-center gap-1 border border-[#141416]/20 bg-[#FAF8F5]/95 px-2 py-1.5 text-[11px] font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
+          aria-label={audioMuted ? 'روشن کردن صدای محیط' : 'بی‌صدا کردن صدای محیط'}
+        >
+          {audioMuted ? <VolumeX className="w-3.5 h-3.5 text-[#C81E24]" /> : <Volume2 className="w-3.5 h-3.5 text-[#9A7B4F]" />}
+        </button>
+
+        <button
+          type="button"
           onClick={onOpenChat}
-          className="flex items-center gap-1.5 border border-[#141416]/20 bg-[#FAF8F5]/95 px-3 py-2 text-xs font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
+          className="flex items-center gap-1 border border-[#141416]/20 bg-[#FAF8F5]/95 px-2 py-1.5 text-[11px] font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
           aria-label="گفتگو و مشتریان"
         >
           <MessageSquare className="w-3.5 h-3.5 text-[#9A7B4F]" />
-          <span>گفتگو</span>
+          <span className="hidden sm:inline">گفتگو</span>
         </button>
 
         <button
           type="button"
           onClick={() => setGuideOpen(true)}
-          className="flex items-center gap-1.5 border border-[#141416]/20 bg-[#FAF8F5]/95 px-3 py-2 text-xs font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
+          className="flex items-center gap-1 border border-[#141416]/20 bg-[#FAF8F5]/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#141416] shadow hover:border-[#9A7B4F]"
           aria-label="راهنمای کنترل و مشاهده لباس‌ها"
         >
           <HelpCircle className="w-3.5 h-3.5 text-[#9A7B4F]" />
-          <span>راهنما</span>
+          <span className="hidden sm:inline">راهنما</span>
         </button>
 
         <select
           aria-label="کیفیت گرافیک سه‌بعدی"
           value={graphicsQuality}
           onChange={(e) => setGraphicsQuality(e.target.value as 'low' | 'medium' | 'high')}
-          className="border border-[#141416]/20 bg-[#FAF8F5]/95 px-2.5 py-2 text-xs font-medium text-[#141416]"
+          className="border border-[#141416]/20 bg-[#FAF8F5]/95 px-2 py-1.5 text-[11px] font-medium text-[#141416]"
         >
           <option value="low">کیفیت پایه</option>
           <option value="medium">کیفیت متعادل</option>
@@ -1065,19 +1609,20 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         <button
           type="button"
           onClick={() => navigate('shop')}
-          className="flex items-center gap-1.5 bg-[#141416] px-3.5 py-2 text-xs font-semibold text-[#FAF8F5] shadow hover:bg-[#9A7B4F]"
+          className="flex items-center gap-1 bg-[#141416] px-2.5 py-1.5 text-[11px] font-semibold text-[#FAF8F5] shadow hover:bg-[#9A7B4F]"
         >
           <Compass className="w-3.5 h-3.5" />
-          <span>فروشگاه کلاسیک</span>
+          <span className="hidden sm:inline">فروشگاه کلاسیک</span>
+          <span className="sm:hidden">فروشگاه</span>
         </button>
       </div>
 
       {/* Smart Escalator Activation Banner */}
-      {escalatorHud.active && !inspectObject && !cinematicMode && (
+      {escalatorHud.active && !inspectObject && !activeMirrorInspect && !cinematicMode && (
         <div
           data-testid="escalator-status-banner"
           className={`absolute left-1/2 -translate-x-1/2 z-20 border border-[#E5B96E] bg-[#111216]/95 px-4 py-2 text-xs font-semibold text-[#FAF8F5] shadow-lg ${
-            nearbyObject ? 'bottom-20' : 'bottom-6'
+            nearbyTarget ? 'bottom-20' : 'bottom-6'
           }`}
         >
           {escalatorHud.onRamp
@@ -1090,91 +1635,218 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         </div>
       )}
 
-      {/* Bottom Center Proximity Prompt */}
-      {nearbyObject && !inspectObject && !cinematicMode && (
+      {/* Bottom Center Contextual Proximity Prompt (Products OR Fitting Room Mirrors) */}
+      {nearbyTarget && !inspectObject && !activeMirrorInspect && !cinematicMode && (
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20">
           <button
             type="button"
-            onClick={() => setInspectObject(nearbyObject)}
+            data-testid="contextual-interact-btn"
+            onClick={() => {
+              if (nearbyTarget.kind === 'mirror') {
+                focusShopperAtMirror(nearbyTarget.object);
+              } else {
+                storeAudio.playInteractClick();
+                setInspectObject(nearbyTarget.object);
+              }
+            }}
             className="flex items-center gap-2.5 border border-[#E5B96E] bg-[#111216]/95 px-5 py-3 text-xs sm:text-sm font-semibold text-[#FAF8F5] shadow-xl hover:bg-[#9A7B4F]"
           >
             <Eye className="w-4 h-4 text-[#E5B96E]" />
-            <span>مشاهده «{nearbyObject.labelFa}» (کلید E)</span>
+            <span>
+              {nearbyTarget.kind === 'mirror'
+                ? `ورود به «${nearbyTarget.object.labelFa}» (کلید F)`
+                : `مشاهده «${nearbyTarget.object.labelFa}» (کلید F)`}
+            </span>
           </button>
         </div>
       )}
 
-      {/* Touch / Accessible Movement Controls (Bottom Right) */}
-      <div className="absolute bottom-4 right-4 z-20 grid grid-cols-3 gap-1 bg-[#111216]/90 p-1.5 border border-white/15">
-        <div />
-        <button
-          type="button"
-          aria-label="حرکت به جلو"
-          onPointerDown={() => {
-            if (cinematicMode) setCinematicMode(false);
-            virtualJoyRef.current.forward = 1;
-          }}
-          onPointerUp={() => (virtualJoyRef.current.forward = 0)}
-          onPointerLeave={() => (virtualJoyRef.current.forward = 0)}
-          className="h-9 w-9 bg-white/10 text-xs font-bold text-white hover:bg-[#C81E24]"
+      {/* Virtual Fitting Room / Real-Time Mirror Studio Drawer (Keeps central mirror & top HUD unobstructed!) */}
+      {activeMirrorInspect && (
+        <div
+          data-testid="fitting-mirror-panel"
+          className="absolute top-16 bottom-4 left-4 z-30 flex w-80 max-w-[calc(100vw-2rem)] flex-col border border-[#B58E58]/50 bg-[#141519]/95 text-[#FAF8F5] shadow-2xl"
         >
-          ▲
-        </button>
-        <div />
-        <button
-          type="button"
-          aria-label="چرخش به راست"
-          onClick={() => {
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+            <div>
+              <span className="text-[10px] font-semibold text-[#E5B96E]">اتاق پرو آینه‌ای بلادرنگ</span>
+              <h3 className="text-sm font-bold">{activeMirrorInspect.labelFa}</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                fittingSpinOffsetRef.current = 0;
+                setActiveMirrorInspect(null);
+              }}
+              className="p-1 text-[#A1A1AA] hover:text-white"
+              aria-label="خروج از حالت آینه"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={triggerMirrorWave}
+                className="flex items-center justify-center gap-1.5 bg-[#C81E24] py-2 text-xs font-bold text-white hover:bg-[#991B1B]"
+              >
+                <Hand className="w-3.5 h-3.5" />
+                <span>بالا بردن دست (H)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCameraMode(cameraMode === 'first_person' ? 'third_person' : 'first_person')}
+                className="flex items-center justify-center gap-1.5 border border-white/20 bg-white/5 py-2 text-xs font-semibold hover:border-[#E5B96E]"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#E5B96E]" />
+                <span>{cameraMode === 'first_person' ? 'نمای اول‌شخص' : 'نمای سوم‌شخص'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  fittingSpinOffsetRef.current += Math.PI / 4;
+                }}
+                className="flex items-center justify-center gap-1.5 border border-white/15 bg-white/5 py-2 text-xs hover:border-[#E5B96E]"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>چرخش ۴۵° چپ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  fittingSpinOffsetRef.current -= Math.PI / 4;
+                }}
+                className="flex items-center justify-center gap-1.5 border border-white/15 bg-white/5 py-2 text-xs hover:border-[#E5B96E]"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>چرخش ۴۵° راست</span>
+              </button>
+            </div>
+
+            <div className="space-y-2 border-t border-white/10 pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#E5B96E]">تغییر سریع استایل جلوی آینه:</span>
+                {avatarOutfitList.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearAllAvatarOutfit}
+                    className="text-[11px] text-[#F87171] hover:underline"
+                  >
+                    بازنشانی استایل
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2 max-h-72 overflow-y-auto pl-1">
+                {products
+                  .filter((p) => p.published && p.garment3d.slot !== 'accessory')
+                  .slice(0, 8)
+                  .map((prod) => {
+                    const isEquipped = avatarOutfitList.some((ep) => ep.id === prod.id);
+                    return (
+                      <div
+                        key={prod.id}
+                        className={`flex items-center justify-between gap-2 border p-2 ${
+                          isEquipped
+                            ? 'border-[#C81E24] bg-[#C81E24]/15'
+                            : 'border-white/10 bg-[#1D1E24]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ProductGarmentImage
+                            product={prod}
+                            colorHex={prod.garment3d.baseColorHex}
+                            className="h-10 w-10 shrink-0 bg-[#EFEAE2] object-contain"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold">{prod.nameFa}</p>
+                            <p className="text-[10px] text-[#E5B96E]">
+                              {formatToman(calculateDiscountedUnitPrice(prod.priceToman, prod.discountPercent))}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              equipOnAvatar(prod, prod.garment3d.baseColorHex);
+                              storeAudio.playInteractClick();
+                            }}
+                            className="bg-[#9A7B4F] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#C81E24]"
+                          >
+                            {isEquipped ? 'پوشیده' : 'پرو'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              addToCart(prod, prod.sizes[0] || 'L', prod.colors[0]?.id || 'default', 1);
+                              setCartDrawerOpen(true);
+                            }}
+                            aria-label={`افزودن ${prod.nameFa} به سبد خرید`}
+                            className="border border-white/20 p-1.5 text-white hover:border-[#E5B96E]"
+                          >
+                            <ShoppingBag className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Smooth Circular Virtual Touch Joystick + Reset (Bottom Right — Visible on Touch & Accessible Mobile Viewports) */}
+      <div className="absolute bottom-4 right-4 z-20 flex items-end gap-2">
+        <div
+          data-testid="mobile-joystick"
+          role="application"
+          aria-label="جواستیک حرکت لمسی"
+          onPointerDown={(e) => {
             if (cinematicMode) setCinematicMode(false);
-            playerStateRef.current.yaw -= 0.3;
+            if (activeMirrorInspect) setActiveMirrorInspect(null);
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            handleJoystickMove(e);
           }}
-          className="h-9 w-9 bg-white/10 text-xs font-bold text-white hover:bg-[#C81E24]"
+          onPointerMove={(e) => {
+            if (joyKnob.active || e.buttons > 0) handleJoystickMove(e);
+          }}
+          onPointerUp={resetJoystick}
+          onPointerCancel={resetJoystick}
+          className="relative h-24 w-24 touch-none select-none rounded-full border border-[#B58E58]/50 bg-[#111216]/88 shadow-xl"
         >
-          ▶
-        </button>
+          <span className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 text-[9px] text-[#E5B96E]">▲</span>
+          <span className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] text-[#E5B96E]">▼</span>
+          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9px] text-[#E5B96E]">◀</span>
+          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-[#E5B96E]">▶</span>
+          <div
+            style={{ transform: `translate(calc(-50% + ${joyKnob.x}px), calc(-50% + ${joyKnob.y}px))` }}
+            className="pointer-events-none absolute left-1/2 top-1/2 h-9 w-9 rounded-full border border-[#E5B96E] bg-[#C81E24] shadow"
+          />
+        </div>
         <button
           type="button"
           aria-label="بازگشت به ورودی بوتیک"
           onClick={() => {
             setCinematicMode(false);
-            playerStateRef.current.x = activeScene.entryPoint.x;
-            playerStateRef.current.y = 0;
-            playerStateRef.current.z = activeScene.entryPoint.z;
-            playerStateRef.current.yaw = activeScene.entryPoint.yaw;
+            setActiveMirrorInspect(null);
+            snapCameraNextFrameRef.current = true;
+            playerStateRef.current = createInitialLocomotionState(
+              activeScene.entryPoint.x,
+              0,
+              activeScene.entryPoint.z,
+              activeScene.entryPoint.yaw,
+            );
           }}
-          className="h-9 w-9 flex items-center justify-center bg-white/10 text-white hover:bg-[#C81E24]"
+          className="h-9 w-9 flex items-center justify-center border border-white/20 bg-[#111216]/90 text-white hover:border-[#E5B96E]"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
-        <button
-          type="button"
-          aria-label="چرخش به چپ"
-          onClick={() => {
-            if (cinematicMode) setCinematicMode(false);
-            playerStateRef.current.yaw += 0.3;
-          }}
-          className="h-9 w-9 bg-white/10 text-xs font-bold text-white hover:bg-[#C81E24]"
-        >
-          ◀
-        </button>
-        <div />
-        <button
-          type="button"
-          aria-label="حرکت به عقب"
-          onPointerDown={() => {
-            if (cinematicMode) setCinematicMode(false);
-            virtualJoyRef.current.forward = -1;
-          }}
-          onPointerUp={() => (virtualJoyRef.current.forward = 0)}
-          onPointerLeave={() => (virtualJoyRef.current.forward = 0)}
-          className="h-9 w-9 bg-white/10 text-xs font-bold text-white hover:bg-[#C81E24]"
-        >
-          ▼
-        </button>
-        <div />
       </div>
 
-      {/* Store Mini-Map Modal Overlay (Ground & Upper Mezzanine Teleport) */}
+      {/* Store Mini-Map Modal Overlay (Ground & Upper Mezzanine Teleport + Fitting Room) */}
       {mapOpen && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 p-4" role="dialog" aria-label="نقشه راهنمای بوتیک">
           <div className="w-full max-w-lg border border-[#B58E58]/35 bg-[#15161A] p-5 text-[#FAF8F5] shadow-2xl space-y-4">
@@ -1192,7 +1864,9 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
                     ? 11.8
                     : z.id === 'zone-upper-atelier-left'
                       ? -10.8
-                      : z.x;
+                      : z.id === 'zone-fitting-room'
+                        ? -11.95
+                        : z.x;
                 const safeZ =
                   z.id === 'zone-mezzanine'
                     ? -10.6
@@ -1204,22 +1878,32 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
                           ? -0.35
                           : z.id === 'zone-island'
                             ? 3.95
-                            : Math.min(z.z + 2.2, activeScene.bounds.maxZ - 1);
+                            : z.id === 'zone-fitting-room'
+                              ? 9.6
+                              : Math.min(z.z + 2.2, activeScene.bounds.maxZ - 1);
                 return (
                   <button
                     key={z.id}
                     type="button"
+                    data-testid={`map-teleport-${z.id}`}
                     onClick={() => {
                       setCinematicMode(false);
-                      playerStateRef.current.x = safeX;
-                      playerStateRef.current.y = targetY;
-                      playerStateRef.current.z = safeZ;
-                      if (z.id === 'zone-escalator' || z.id === 'zone-mezzanine') {
-                        playerStateRef.current.yaw = 0;
-                      } else if (z.id === 'zone-upper-vip-right' || z.id === 'zone-upper-atelier-left') {
-                        playerStateRef.current.yaw = Math.PI;
-                      }
+                      setActiveMirrorInspect(null);
+                      const nextYaw =
+                        z.id === 'zone-fitting-room'
+                          ? Math.PI / 2
+                          : z.id === 'zone-escalator' || z.id === 'zone-mezzanine'
+                            ? 0
+                            : z.id === 'zone-upper-vip-right' || z.id === 'zone-upper-atelier-left'
+                              ? Math.PI
+                              : playerStateRef.current.yaw;
+                      snapCameraNextFrameRef.current = true;
+                      playerStateRef.current = {
+                        ...createInitialLocomotionState(safeX, targetY, safeZ, nextYaw),
+                        pitch: z.id === 'zone-fitting-room' ? -0.04 : 0.06,
+                      };
                       setMapOpen(false);
+                      storeAudio.playInteractClick();
                       pushToast('انتقال سریع', `شما به بخش «${z.nameFa}» منتقل شدید.`, 'info');
                     }}
                     className="border border-white/15 bg-[#1D1E24] p-3 text-right hover:border-[#E5B96E] transition-colors"
@@ -1253,12 +1937,78 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
         </div>
       )}
 
+      {/* Interactive 3D Isolated Inspection Controls (Right Open Side of Viewport) */}
+      {inspectObject && activeInspectedProduct && (
+        <div
+          className="pointer-events-auto absolute bottom-20 left-1/2 md:left-auto md:right-8 md:-translate-x-0 -translate-x-1/2 z-30 flex items-center gap-1.5 border border-[#B58E58]/45 bg-[#111216]/94 px-3 py-2 text-xs text-[#FAF8F5] shadow-2xl"
+          data-testid="garment-3d-inspect-controls"
+        >
+          <span className="hidden sm:inline text-[11px] text-[#E5B96E] pl-2 border-l border-white/15">
+            درگ برای چرخش ۳۶۰° · اسکرول بزرگنمایی
+          </span>
+          <button
+            type="button"
+            aria-label="چرخش چپ محصول سه‌بعدی"
+            onClick={() => {
+              inspectYawRef.current -= 0.65;
+            }}
+            className="border border-white/15 p-1.5 hover:border-[#E5B96E]"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="بازنشانی نمای محصول"
+            onClick={() => {
+              inspectYawRef.current = 0;
+              inspectZoomRef.current = 1.0;
+            }}
+            className="border border-white/15 px-2 py-1 text-[11px] hover:border-[#E5B96E]"
+          >
+            نمای روبرو
+          </button>
+          <button
+            type="button"
+            aria-label="چرخش راست محصول سه‌بعدی"
+            onClick={() => {
+              inspectYawRef.current += 0.65;
+            }}
+            className="border border-white/15 p-1.5 hover:border-[#E5B96E]"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="بزرگنمایی محصول"
+            onClick={() => {
+              inspectZoomRef.current = Math.min(1.85, inspectZoomRef.current + 0.18);
+            }}
+            className="border border-white/15 p-1.5 hover:border-[#E5B96E]"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="کوچکنمایی محصول"
+            onClick={() => {
+              inspectZoomRef.current = Math.max(0.75, inspectZoomRef.current - 0.18);
+            }}
+            className="border border-white/15 p-1.5 hover:border-[#E5B96E]"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Product Quick-Inspect Drawer */}
       {inspectObject && (
-        <div className="absolute inset-y-0 left-0 z-30 flex w-full max-w-md flex-col border-r border-[#141416]/15 bg-[#FAF8F5] text-[#141416] shadow-2xl">
+        <div
+          className="absolute inset-y-0 left-0 z-30 flex w-full max-w-md flex-col border-r border-[#141416]/15 bg-[#FAF8F5] text-[#141416] shadow-2xl"
+          data-testid="product-inspect-drawer"
+        >
           <div className="flex items-center justify-between border-b border-[#141416]/10 bg-[#111216] px-5 py-4 text-[#FAF8F5]">
             <div>
-              <span className="text-[11px] text-[#E5B96E]">بازرسی سه‌بعدی ویترین</span>
+              <span className="text-[11px] text-[#E5B96E]">بازرسی ایزوله سه‌بعدی محصول</span>
               <h3 className="text-sm font-bold">{inspectObject.labelFa}</h3>
             </div>
             <button
@@ -1288,6 +2038,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
                           setSelectedProductId(p.id);
                           setSelectedSize(p.sizes[0] || 'L');
                           setSelectedColorId(p.colors[0]?.id || 'default');
+                          inspectYawRef.current = 0;
                         }}
                         className={`px-3 py-1.5 text-xs font-medium border ${
                           active
@@ -1304,133 +2055,151 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
             )}
 
             {activeInspectedProduct ? (
-              <>
-                <ProductGarmentImage
-                  product={activeInspectedProduct}
-                  colorHex={
-                    activeInspectedProduct.colors.find((c) => c.id === selectedColorId)?.hex ||
-                    activeInspectedProduct.garment3d.baseColorHex
-                  }
-                  alt={activeInspectedProduct.nameFa}
-                  className="h-56 w-full object-contain bg-[#EFEAE2]"
-                />
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-xs text-[#71717A]">
-                    <span>{activeInspectedProduct.brandName}</span>
-                    <span className="font-latin">{activeInspectedProduct.sku}</span>
-                  </div>
-                  <h4 className="text-lg font-bold">{activeInspectedProduct.nameFa}</h4>
-                  <p className="text-base font-bold text-[#9A7B4F] tabular-nums">
-                    {formatToman(
-                      calculateDiscountedUnitPrice(
-                        activeInspectedProduct.priceToman,
-                        activeInspectedProduct.discountPercent,
-                      ),
-                    )}
-                  </p>
-                  <p className="text-xs leading-relaxed text-[#52525B] pt-1">
-                    {activeInspectedProduct.descriptionFa}
-                  </p>
-                </div>
+              (() => {
+                const stockInfo = getProductVariantStock(
+                  activeInspectedProduct,
+                  selectedSize,
+                  selectedColorId,
+                );
+                return (
+                  <>
+                    <ProductGarmentImage
+                      product={activeInspectedProduct}
+                      colorHex={activeInspectColorHex}
+                      alt={activeInspectedProduct.nameFa}
+                      className="h-52 w-full object-contain bg-[#EFEAE2]"
+                    />
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs text-[#71717A]">
+                        <span>{activeInspectedProduct.brandName}</span>
+                        <span className="font-latin">{activeInspectedProduct.sku}</span>
+                      </div>
+                      <h4 className="text-lg font-bold">{activeInspectedProduct.nameFa}</h4>
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <p className="text-base font-bold text-[#9A7B4F] tabular-nums">
+                          {formatToman(
+                            calculateDiscountedUnitPrice(
+                              activeInspectedProduct.priceToman,
+                              activeInspectedProduct.discountPercent,
+                            ),
+                          )}
+                        </p>
+                        <span
+                          className={`px-2 py-0.5 text-[11px] font-semibold ${
+                            stockInfo.inStock
+                              ? 'bg-[#ECFDF5] text-[#065F46]'
+                              : 'bg-[#FEF2F2] text-[#991B1B]'
+                          }`}
+                        >
+                          {stockInfo.inStock
+                            ? `موجود (${toPersianDigits(stockInfo.variantStock)} عدد این سایز · کل ${toPersianDigits(stockInfo.totalStock)})`
+                            : 'ناموجود'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#71717A]">جنس پارچه: {activeInspectedProduct.fabricFa}</p>
+                      <p className="text-xs leading-relaxed text-[#52525B] pt-1">
+                        {activeInspectedProduct.descriptionFa}
+                      </p>
+                    </div>
 
-                <div className="space-y-2">
-                  <span className="text-xs font-semibold">انتخاب رنگ:</span>
-                  <div className="flex flex-wrap gap-2">
-                    {activeInspectedProduct.colors.map((c) => (
+                    <div className="space-y-2">
+                      <span className="text-xs font-semibold">انتخاب رنگ:</span>
+                      <div className="flex flex-wrap gap-2">
+                        {activeInspectedProduct.colors.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setSelectedColorId(c.id)}
+                            className={`flex items-center gap-1.5 border px-2.5 py-1.5 text-xs ${
+                              selectedColorId === c.id ? 'border-[#141416] bg-white font-semibold' : 'border-[#141416]/15'
+                            }`}
+                          >
+                            <span className="h-3.5 w-3.5 rounded-full border border-black/20" style={{ backgroundColor: c.hex }} />
+                            <span>{c.nameFa}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <span className="text-xs font-semibold">انتخاب سایز:</span>
+                      <div className="flex flex-wrap gap-2">
+                        {activeInspectedProduct.sizes.map((sz) => (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => setSelectedSize(sz)}
+                            className={`min-w-[44px] border px-3 py-1.5 text-xs font-semibold ${
+                              selectedSize === sz
+                                ? 'border-[#141416] bg-[#141416] text-white'
+                                : 'border-[#141416]/15 bg-white'
+                            }`}
+                          >
+                            {sz}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 pt-2">
                       <button
-                        key={c.id}
                         type="button"
-                        onClick={() => setSelectedColorId(c.id)}
-                        className={`flex items-center gap-1.5 border px-2.5 py-1.5 text-xs ${
-                          selectedColorId === c.id ? 'border-[#141416] bg-white font-semibold' : 'border-[#141416]/15'
-                        }`}
+                        onClick={() => {
+                          equipOnAvatar(activeInspectedProduct, activeInspectColorHex);
+                          setInspectObject(null);
+                        }}
+                        className="flex w-full items-center justify-center gap-2 bg-[#C81E24] py-3 text-sm font-bold text-white hover:bg-[#991B1B] transition-colors"
                       >
-                        <span className="h-3.5 w-3.5 rounded-full border border-black/20" style={{ backgroundColor: c.hex }} />
-                        <span>{c.nameFa}</span>
+                        <Shirt className="w-4 h-4" />
+                        <span>پوشیدن روی کاراکتر من</span>
                       </button>
-                    ))}
-                  </div>
-                </div>
 
-                <div className="space-y-2">
-                  <span className="text-xs font-semibold">انتخاب سایز:</span>
-                  <div className="flex flex-wrap gap-2">
-                    {activeInspectedProduct.sizes.map((sz) => (
                       <button
-                        key={sz}
                         type="button"
-                        onClick={() => setSelectedSize(sz)}
-                        className={`min-w-[44px] border px-3 py-1.5 text-xs font-semibold ${
-                          selectedSize === sz
-                            ? 'border-[#141416] bg-[#141416] text-white'
-                            : 'border-[#141416]/15 bg-white'
-                        }`}
+                        disabled={!stockInfo.inStock}
+                        onClick={() => {
+                          addToCart(activeInspectedProduct, selectedSize, selectedColorId, 1);
+                          setCartDrawerOpen(true);
+                        }}
+                        className="flex w-full items-center justify-center gap-2 bg-[#141416] py-3 text-sm font-semibold text-white hover:bg-[#9A7B4F] disabled:opacity-50 transition-colors"
                       >
-                        {sz}
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>{stockInfo.inStock ? 'افزودن به سبد خرید' : 'اتمام موجودی'}</span>
                       </button>
-                    ))}
-                  </div>
-                </div>
 
-                <div className="space-y-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const colorHex =
-                        activeInspectedProduct.colors.find((c) => c.id === selectedColorId)?.hex ||
-                        activeInspectedProduct.garment3d.baseColorHex;
-                      equipOnAvatar(activeInspectedProduct, colorHex);
-                      setInspectObject(null);
-                    }}
-                    className="flex w-full items-center justify-center gap-2 bg-[#C81E24] py-3 text-sm font-bold text-white hover:bg-[#991B1B] transition-colors"
-                  >
-                    <Shirt className="w-4 h-4" />
-                    <span>پوشیدن روی کاراکتر من</span>
-                  </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => equipOnMannequin(activeInspectedProduct)}
+                          className="flex items-center justify-center gap-1.5 border border-[#141416]/20 bg-white py-2.5 text-xs font-semibold hover:border-[#9A7B4F]"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-[#9A7B4F]" />
+                          <span>نمایش روی مانکن</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            recommendProductInRoom(activeInspectedProduct);
+                            pushToast('ارسال شد', 'این محصول به دوستان حاضر در سالن پیشنهاد شد.', 'success');
+                          }}
+                          className="flex items-center justify-center gap-1.5 border border-[#141416]/20 bg-white py-2.5 text-xs font-semibold hover:border-[#9A7B4F]"
+                        >
+                          <Share2 className="w-3.5 h-3.5 text-[#9A7B4F]" />
+                          <span>پیشنهاد به دوستان</span>
+                        </button>
+                      </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      addToCart(activeInspectedProduct, selectedSize, selectedColorId, 1);
-                      setCartDrawerOpen(true);
-                    }}
-                    className="flex w-full items-center justify-center gap-2 bg-[#141416] py-3 text-sm font-semibold text-white hover:bg-[#9A7B4F] transition-colors"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    <span>افزودن به سبد خرید</span>
-                  </button>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => equipOnMannequin(activeInspectedProduct)}
-                      className="flex items-center justify-center gap-1.5 border border-[#141416]/20 bg-white py-2.5 text-xs font-semibold hover:border-[#9A7B4F]"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-[#9A7B4F]" />
-                      <span>نمایش روی مانکن</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        recommendProductInRoom(activeInspectedProduct);
-                        pushToast('ارسال شد', 'این محصول به دوستان حاضر در سالن پیشنهاد شد.', 'success');
-                      }}
-                      className="flex items-center justify-center gap-1.5 border border-[#141416]/20 bg-white py-2.5 text-xs font-semibold hover:border-[#9A7B4F]"
-                    >
-                      <Share2 className="w-3.5 h-3.5 text-[#9A7B4F]" />
-                      <span>پیشنهاد به دوستان</span>
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => navigate('product', { productSlug: activeInspectedProduct.slug })}
-                    className="w-full text-center text-xs font-medium text-[#52525B] underline pt-1 hover:text-[#141416]"
-                  >
-                    مشاهده صفحه کامل محصول و دیدگاه‌ها
-                  </button>
-                </div>
-              </>
+                      <button
+                        type="button"
+                        onClick={() => navigate('product', { productSlug: activeInspectedProduct.slug })}
+                        className="w-full text-center text-xs font-medium text-[#52525B] underline pt-1 hover:text-[#141416]"
+                      >
+                        مشاهده صفحه کامل محصول و دیدگاه‌ها
+                      </button>
+                    </div>
+                  </>
+                );
+              })()
             ) : (
               <p className="text-sm text-[#52525B]">محصولی به این ویترین اختصاص داده نشده است.</p>
             )}
