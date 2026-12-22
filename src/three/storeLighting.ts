@@ -4,6 +4,11 @@ import type { StoreLightingPreset } from '../types/domain';
 export interface StoreLightingRefs {
   group: THREE.Group;
   applyPreset: (preset: StoreLightingPreset) => void;
+  /** TEMPORARY (diagnostics): references to existing lights. Remove with src/three/diagnostics.ts */
+  diag: {
+    pointLights: THREE.PointLight[];
+    bayLights: THREE.PointLight[];
+  };
 }
 
 interface PresetPalette {
@@ -181,5 +186,19 @@ export function createStoreLighting(
 
   applyPreset(initialPreset);
 
-  return { group, applyPreset };
+  return {
+    group,
+    applyPreset,
+    diag: {
+      pointLights: [
+        islandLight,
+        leftBayLight,
+        rightBayLight,
+        counterLight,
+        upperGalleryLight,
+        fittingRoomLight,
+      ],
+      bayLights: [leftBayLight, rightBayLight],
+    },
+  };
 }

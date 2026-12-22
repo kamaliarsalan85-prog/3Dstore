@@ -75,6 +75,7 @@ import {
 import { createDarkMarbleTexture, createWalnutTexture, createZoneSignTexture } from '../../three/proceduralTextures';
 import { applyStudioEnvironment, detectSoftwareWebGL, scheduleAfterDraw } from '../../three/softwareGl';
 import { buildNeoTokyoStoreArchitecture } from '../../three/storeArchitecture';
+import { applyEnvironmentDiag, applyLightDiag, getLightingDiagMode } from '../../three/diagnostics';
 import { createStoreLighting } from '../../three/storeLighting';
 import { ProductGarmentImage } from '../common/ProductGarmentImage';
 import { BoutiqueGuideModal } from './BoutiqueGuideModal';
@@ -384,6 +385,8 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
 
     const scene = new THREE.Scene();
     const envTex = applyStudioEnvironment(renderer, scene);
+    const diagMode = getLightingDiagMode();
+    applyEnvironmentDiag(scene, diagMode);
 
     const camera = new THREE.PerspectiveCamera(
       62,
@@ -405,6 +408,7 @@ export const Store3DView: React.FC<Store3DViewProps> = ({ onOpenChat }) => {
       sceneRef.current.lightingPreset || 'neo_tokyo_atrium',
       isSoftwareGl,
     );
+    applyLightDiag(diagMode, lightingRefs.diag);
 
     const maxAniso = isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy();
     const walnutTex = createWalnutTexture(maxAniso);
